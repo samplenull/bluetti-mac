@@ -43,7 +43,7 @@ enum Photos {
 
     private static func cacheURL(_ model: String) -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BluettiMonitor", isDirectory: true)
+            .appendingPathComponent("BluettiMonitorPersonal", isDirectory: true)
         let name = model.replacingOccurrences(of: "[^A-Za-z0-9]+", with: "_", options: .regularExpression)
         return dir.appendingPathComponent("\(name).v2.png")
     }

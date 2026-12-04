@@ -112,8 +112,8 @@ final class AppModel: ObservableObject {
         }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
-        monitor.onFound = { [weak self] id, model, name in
-            guard let self else { return }
+        monitor.onFound = { [weak self, weak monitor] id, model, name in
+            guard let self, let monitor, monitor === self.monitor else { return }
             self.keepMonitor = true
             self.deviceName = name
             self.deviceModel = model
@@ -148,12 +148,18 @@ final class AppModel: ObservableObject {
     }
 
     func forgetStation() {
+        if let id = UUID(uuidString: deviceID) { StationEncryptionHints.clear(id) }
         deviceName = ""
         deviceModel = ""
         deviceID = ""
     }
 
     func use(_ station: FoundStation) {
+        if let encrypted = station.encrypted {
+            StationEncryptionHints.set(encrypted, for: station.id)
+        } else {
+            StationEncryptionHints.clear(station.id)
+        }
         deviceName = station.name
         deviceModel = station.model
         deviceID = station.id.uuidString
@@ -254,7 +260,7 @@ final class AppModel: ObservableObject {
 
     private var historyURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BluettiMonitor/history.json")
+            .appendingPathComponent("BluettiMonitorPersonal/history.json")
     }
 
     private func loadHistory() {
