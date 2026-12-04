@@ -20,6 +20,7 @@ public struct Reading: Equatable, Sendable {
     public var updated: Date
     public var soc: Double?
     public var acIn: Double?
+    public var acInputVoltage: Double? = nil
     public var dcIn: Double?
     public var acOut: Double?
     public var dcOut: Double?

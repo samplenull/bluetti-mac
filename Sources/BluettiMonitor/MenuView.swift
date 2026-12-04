@@ -109,6 +109,9 @@ private struct MenuContent: View, Equatable {
             PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
+            if let voltage = state.reading?.acInputVoltage, !state.stale {
+                row("AC input voltage", String(format: "%.1f V", voltage))
+            }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
