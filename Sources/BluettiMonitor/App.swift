@@ -17,6 +17,11 @@ struct BluettiMonitorApp: App {
         }
         .menuBarExtraStyle(.window)
 
+        Window("Bluetti Dashboard", id: "dashboard") {
+            DashboardView().environmentObject(model)
+        }
+        .defaultSize(width: 860, height: 720)
+
         Settings {
             SettingsView().environmentObject(model)
         }

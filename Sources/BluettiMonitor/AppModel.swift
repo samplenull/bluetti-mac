@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
     @Published var downloadPhoto: Bool { didSet { save("downloadPhoto", downloadPhoto); loadPicture() } }
     @Published var customImage: String { didSet { save("customImage", customImage); loadPicture() } }
     @Published var chartRange: Double { didSet { save("chartRange", chartRange) } }
+    @Published var voltageChartRange: Double { didSet { save("voltageChartRange", voltageChartRange) } }
 
     // MARK: State
 
@@ -41,6 +42,10 @@ final class AppModel: ObservableObject {
         didSet { if menuVisible && !oldValue { now = Date() } }
     }
 
+    var dashboardVisible = false {
+        didSet { if dashboardVisible && !oldValue { now = Date() } }
+    }
+
     private var monitor: StationMonitor?
     private var restartTask: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
@@ -53,7 +58,8 @@ final class AppModel: ObservableObject {
     private init() {
         let d = UserDefaults.standard
         d.register(defaults: ["interval": 3.0, "keepConnected": true, "showPower": true,
-                              "downloadPhoto": false, "chartRange": 3600.0])
+                              "downloadPhoto": false, "chartRange": 3600.0,
+                              "voltageChartRange": 3600.0])
         deviceID = d.string(forKey: "deviceID") ?? ""
         deviceModel = d.string(forKey: "deviceModel") ?? ""
         deviceName = d.string(forKey: "deviceName") ?? ""
@@ -63,6 +69,7 @@ final class AppModel: ObservableObject {
         downloadPhoto = d.bool(forKey: "downloadPhoto")
         customImage = d.string(forKey: "customImage") ?? ""
         chartRange = d.double(forKey: "chartRange")
+        voltageChartRange = d.double(forKey: "voltageChartRange")
 
         loadHistory()
         history.setDevice(deviceID)
@@ -72,7 +79,7 @@ final class AppModel: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5), tolerance: .seconds(1))
                 guard let self else { return }
-                if self.menuVisible { self.now = Date() }
+                if self.menuVisible || self.dashboardVisible { self.now = Date() }
                 self.ticks += 1
                 if self.ticks % 60 == 0 { self.saveHistory() } // every 5 minutes
             }
@@ -233,6 +240,15 @@ final class AppModel: ObservableObject {
             text += "  +\(Int(r.totalIn.rounded())) −\(Int(r.totalOut.rounded())) W"
         }
         return text
+    }
+
+    func chartData(range: Double) -> ChartData {
+        let end = max(now.timeIntervalSince1970, reading?.updated.timeIntervalSince1970 ?? 0)
+        return ChartData(points: history.points(range: range, now: end), end: end, range: range)
+    }
+
+    var voltageGap: Double {
+        voltageChartRange <= History.rawKeep ? max(10, interval * 3) : max(90, interval * 3)
     }
 
     // MARK: Picture

@@ -43,6 +43,8 @@ struct MenuState: Equatable {
     var busy: Bool
     var animate: Bool
     var chart: ChartData
+    var voltageChart: ChartData
+    var voltageGap: Double
 }
 
 struct MenuView: View {
@@ -77,8 +79,6 @@ struct MenuView: View {
     }
 
     private func makeState() -> MenuState {
-        let now = model.now.timeIntervalSince1970
-        let end = max(now, model.reading?.updated.timeIntervalSince1970 ?? 0)
         return MenuState(
             title: model.model.isEmpty ? "Bluetti" : "Bluetti \(model.model)",
             status: model.status,
@@ -88,8 +88,9 @@ struct MenuView: View {
             connected: model.connected,
             busy: model.busy,
             animate: visible,
-            chart: ChartData(points: model.history.points(range: model.chartRange, now: end),
-                             end: end, range: model.chartRange))
+            chart: model.chartData(range: model.chartRange),
+            voltageChart: model.chartData(range: model.voltageChartRange),
+            voltageGap: model.voltageGap)
     }
 }
 
@@ -99,6 +100,7 @@ private struct MenuContent: View, Equatable {
     /// this view, only a new `state` does.
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     static func == (a: MenuContent, b: MenuContent) -> Bool { a.state == b.state }
 
@@ -109,8 +111,12 @@ private struct MenuContent: View, Equatable {
             PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
-            if let voltage = state.reading?.acInputVoltage, !state.stale {
-                row("AC input voltage", String(format: "%.1f V", voltage))
+            if state.reading?.acInputVoltage != nil || state.voltageChart.points.contains(where: { $0.voltage != nil }) {
+                Divider()
+                VoltageChartView(data: state.voltageChart,
+                                 range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
+                                 liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
+                                 maxGap: state.voltageGap)
             }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
@@ -118,19 +124,28 @@ private struct MenuContent: View, Equatable {
             Divider()
             outputs
             Divider()
-            HStack {
-                Button("Refresh now") { model.refresh() }
+            HStack(spacing: 14) {
+                Button {
+                    openWindow(id: "dashboard")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: { Image(systemName: "chart.xyaxis.line") }
+                    .help("Dashboard").accessibilityLabel("Dashboard")
                 Spacer()
-                Button("Settings…") {
+                Button {
                     NSApp.activate(ignoringOtherApps: true)
                     openSettings()
-                }
-                Button("Quit") { NSApp.terminate(nil) }
+                } label: { Image(systemName: "gearshape") }
+                    .help("Settings").accessibilityLabel("Settings")
+                Button {
+                    NSApp.terminate(nil)
+                } label: { Image(systemName: "power") }
+                    .help("Quit").accessibilityLabel("Quit")
             }
+            .font(.system(size: 15))
             .buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 380)
+        .frame(width: 400)
     }
 
     private var header: some View {

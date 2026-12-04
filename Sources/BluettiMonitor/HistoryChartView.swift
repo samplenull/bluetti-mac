@@ -5,7 +5,49 @@ import BluettiCore
 import Charts
 import SwiftUI
 
-private let ranges: [(Double, String)] = [(15 * 60, "15 min"), (3600, "1 h"), (24 * 3600, "24 h")]
+let historyRanges: [(Double, String)] = [
+    (900, "15m"), (3600, "1h"), (10800, "3h"), (43200, "12h"),
+    (86400, "24h"), (259200, "3d"), (604800, "7d")
+]
+
+struct HistoryRangePicker: View {
+    @Binding var range: Double
+
+    var body: some View {
+        Picker("Range", selection: $range) {
+            ForEach(historyRanges.indices, id: \.self) { i in
+                Text(historyRanges[i].1).tag(historyRanges[i].0)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+    }
+}
+
+/// Shared time-axis ticks, with calendar-day labels for multi-day ranges.
+func historyTimeTicks(from: Double, to: Double) -> [Date] {
+    let range = to - from
+    let step: Double
+    switch range {
+    case ...900: step = 300
+    case ...3600: step = 900
+    case ...10800: step = 3600
+    case ...43200: step = 10800
+    case ...86400: step = 21600
+    case ...259200: step = 86400
+    default: step = 172800
+    }
+    let offset = Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: to)))
+    let margin = range * 0.06
+    var t = ((from + margin + offset) / step).rounded(.up) * step - offset
+    var ticks: [Date] = []
+    while t <= to - margin {
+        ticks.append(Date(timeIntervalSince1970: t))
+        t += step
+    }
+    return ticks
+}
 
 /// What the chart shows: the points inside the range ending at `end`.
 struct ChartData: Equatable {
@@ -17,6 +59,7 @@ struct ChartData: Equatable {
 struct HistoryChartView: View {
     let data: ChartData
     @Binding var range: Double
+    var height: CGFloat = 130
     @State private var hover: HistoryPoint?
 
     private struct Run: Identifiable {
@@ -40,14 +83,8 @@ struct HistoryChartView: View {
                 legend("Out", .flowOrange)
                 legend("Battery", .flowBlue)
                 Spacer()
-                Picker("Range", selection: $range) {
-                    ForEach(ranges.indices, id: \.self) { i in Text(ranges[i].1).tag(ranges[i].0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 170)
             }
+            HistoryRangePicker(range: $range)
 
             ZStack {
                 chart(runs: runs, maxW: maxW, from: end - range, to: end)
@@ -55,8 +92,9 @@ struct HistoryChartView: View {
                     Text("Collecting data…").font(.callout).foregroundStyle(.secondary)
                 }
             }
-            .frame(height: 130)
+            .frame(height: height)
         }
+        .onChange(of: data.range) { _, _ in hover = nil }
     }
 
     private func legend(_ title: String, _ color: Color) -> some View {
@@ -67,23 +105,6 @@ struct HistoryChartView: View {
     }
 
     private func date(_ t: Double) -> Date { Date(timeIntervalSince1970: t) }
-
-    /// Time axis marks on round local times (every 5 min / 15 min / 6 h),
-    /// kept away from both edges so their labels are never cut off. Automatic
-    /// marks put "14:13"-style labels anywhere, including at the very edge.
-    private func timeTicks(from: Double, to: Double) -> [Date] {
-        let range = to - from
-        let step: Double = range <= 15 * 60 ? 5 * 60 : range <= 3600 ? 15 * 60 : 6 * 3600
-        let offset = Double(TimeZone.current.secondsFromGMT(for: date(to)))
-        let margin = range * 0.08
-        var t = ((from + margin + offset) / step).rounded(.up) * step - offset
-        var ticks: [Date] = []
-        while t <= to - margin {
-            ticks.append(date(t))
-            t += step
-        }
-        return ticks
-    }
 
     private func chart(runs: [Run], maxW: Double, from: Double, to: Double) -> some View {
         Chart {
@@ -127,10 +148,10 @@ struct HistoryChartView: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: timeTicks(from: from, to: to)) { _ in
+            AxisMarks(values: historyTimeTicks(from: from, to: to)) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
                 // Centered under its grid line, so the 8 % edge margin always fits it.
-                AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top)
+                AxisValueLabel(format: data.range > 86400 ? .dateTime.day().month(.abbreviated) : .dateTime.hour().minute(), anchor: .top)
             }
         }
         .chartOverlay { proxy in

@@ -1,0 +1,152 @@
+import BluettiCore
+import Charts
+import SwiftUI
+
+struct VoltageChartView: View {
+    let data: ChartData
+    @Binding var range: Double
+    let liveVoltage: Double?
+    let maxGap: Double
+    var height: CGFloat = 132
+    @State private var hover: HistoryPoint?
+
+    private struct Run: Identifiable {
+        let id: Int
+        let points: [HistoryPoint]
+    }
+
+    var body: some View {
+        let summary = summarizeVoltage(data.points)
+        let runs = voltageRuns(data.points, maxGap: maxGap).enumerated().map { i, run in
+            Run(id: i, points: downsample(run, maxPoints: max(2, 500 * run.count / max(data.points.count, 1))))
+        }
+        let upper = max(260, ceil((summary?.maximum ?? 0) / 20) * 20)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("AC Input Voltage").font(.headline)
+                Spacer()
+                Text(format(liveVoltage)).font(.headline.monospacedDigit())
+                    .foregroundStyle(liveVoltage == 0 ? Color.flowOrange : Color.primary)
+            }
+            HistoryRangePicker(range: $range)
+            ZStack {
+                chart(runs: runs, upper: upper)
+                if summary == nil {
+                    Text("No voltage data").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .frame(height: height)
+            HStack {
+                stat("Min", summary?.minimum)
+                Spacer()
+                stat("Avg", summary?.average)
+                Spacer()
+                stat("Max", summary?.maximum)
+                Spacer()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("0 V samples").foregroundStyle(.secondary)
+                    Text(summary.map { "\($0.zeroCount)" } ?? "—").monospacedDigit()
+                }
+            }
+            .font(.caption)
+            Text("Positive-voltage statistics; gaps are missing data.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .onChange(of: data.range) { _, _ in hover = nil }
+    }
+
+    private func format(_ value: Double?) -> String {
+        value.map { String(format: "%.1f V", $0) } ?? "—"
+    }
+
+    private func stat(_ title: String, _ value: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).foregroundStyle(.secondary)
+            Text(format(value)).monospacedDigit()
+        }
+    }
+
+    private func chart(runs: [Run], upper: Double) -> some View {
+        Chart {
+            ForEach(runs) { run in
+                ForEach(run.points, id: \.t) { p in
+                    if let v = p.voltage, let low = v.plotMinimum, let high = v.plotMaximum,
+                       let avg = v.plotAverage {
+                        RuleMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
+                                 yStart: .value("Min", low), yEnd: .value("Max", high))
+                            .foregroundStyle(Color.flowGreen.opacity(0.25))
+                        LineMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
+                                 y: .value("Voltage", avg),
+                                 series: .value("Run", run.id))
+                            .foregroundStyle(avg == 0 ? Color.flowOrange : Color.flowGreen)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                        if run.points.count == 1 || v.zeroCount > 0 {
+                            PointMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
+                                      y: .value("Voltage", v.zeroCount > 0 ? 0 : avg))
+                                .symbolSize(12)
+                                .foregroundStyle(v.zeroCount > 0 ? Color.flowOrange : Color.flowGreen)
+                        }
+                    }
+                }
+            }
+            RuleMark(y: .value("Nominal", 230))
+                .foregroundStyle(Color.secondary.opacity(0.45))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            if let hover {
+                RuleMark(x: .value("Time", Date(timeIntervalSince1970: hover.t)))
+                    .foregroundStyle(Color.secondary.opacity(0.6))
+            }
+        }
+        .chartXScale(domain: Date(timeIntervalSince1970: data.end - data.range)...Date(timeIntervalSince1970: data.end))
+        .chartYScale(domain: 0...upper)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0.0, 100, 200, upper]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let voltage = value.as(Double.self) { Text("\(Int(voltage)) V").font(.caption2) }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: historyTimeTicks(from: data.end - data.range, to: data.end)) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                AxisValueLabel(format: data.range > 86400 ? .dateTime.day().month(.abbreviated) : .dateTime.hour().minute(), anchor: .top)
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            guard let plot = proxy.plotFrame,
+                                  let at: Date = proxy.value(atX: location.x - geo[plot].origin.x) else {
+                                hover = nil
+                                return
+                            }
+                            let t = at.timeIntervalSince1970
+                            let point = runs.flatMap(\.points).min { abs($0.t - t) < abs($1.t - t) }
+                            hover = point.flatMap { abs($0.t - t) <= max(maxGap, data.range / 500) ? $0 : nil }
+                        case .ended: hover = nil
+                        }
+                    }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let hover, let v = hover.voltage {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Date(timeIntervalSince1970: hover.t), format: .dateTime.day().month().hour().minute())
+                    Text("Avg  \(format(v.average))")
+                    Text("Min  \(format(v.minimum))")
+                    Text("Max  \(format(v.maximum))")
+                    if v.zeroCount > 0 { Text("0 V: \(v.zeroCount) samples") }
+                }
+                .font(.caption.monospacedDigit())
+                .padding(8)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .padding(4)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
