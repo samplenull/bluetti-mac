@@ -30,7 +30,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var starting = true
     @Published private(set) var history = History()
     @Published private(set) var picture: NSImage?
-    @Published private(set) var busy = false
     /// Ticks every 5 s while the menu is open, so "updated N s ago" and
     /// staleness stay current. Nothing shows it while the menu is closed.
     @Published private(set) var now = Date()
@@ -112,8 +111,8 @@ final class AppModel: ObservableObject {
         }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
-        monitor.onFound = { [weak self] id, model, name in
-            guard let self else { return }
+        monitor.onFound = { [weak self, weak monitor] id, model, name in
+            guard let self, let monitor, monitor === self.monitor else { return }
             self.keepMonitor = true
             self.deviceName = name
             self.deviceModel = model
@@ -148,30 +147,21 @@ final class AppModel: ObservableObject {
     }
 
     func forgetStation() {
+        if let id = UUID(uuidString: deviceID) { StationEncryptionHints.clear(id) }
         deviceName = ""
         deviceModel = ""
         deviceID = ""
     }
 
     func use(_ station: FoundStation) {
+        if let encrypted = station.encrypted {
+            StationEncryptionHints.set(encrypted, for: station.id)
+        } else {
+            StationEncryptionHints.clear(station.id)
+        }
         deviceName = station.name
         deviceModel = station.model
         deviceID = station.id.uuidString
-    }
-
-    func setOutput(_ output: Output, on: Bool) {
-        guard let monitor, !busy else { return }
-        busy = true
-        Task { @MainActor in
-            defer { busy = false }
-            let name = output == .ac ? "AC" : "DC / USB"
-            do {
-                let ok = try await monitor.setOutput(output, on: on)
-                if !ok { showAlert("The power station did not confirm switching \(name) \(on ? "on" : "off").") }
-            } catch {
-                showAlert("Could not switch the \(name) output: \(error.localizedDescription)")
-            }
-        }
     }
 
     private func showAlert(_ text: String) {
@@ -254,7 +244,7 @@ final class AppModel: ObservableObject {
 
     private var historyURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BluettiMonitor/history.json")
+            .appendingPathComponent("BluettiMonitorPersonal/history.json")
     }
 
     private func loadHistory() {

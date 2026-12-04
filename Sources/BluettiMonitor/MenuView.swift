@@ -1,4 +1,4 @@
-// The menu bar window: station header, power flow, history, outputs.
+// The menu bar window: station header, power flow and history.
 //
 // MenuBarExtra keeps the menu window alive while it is closed, and every
 // model change would rebuild and lay out the whole menu (chart included) for
@@ -40,7 +40,6 @@ struct MenuState: Equatable {
     var reading: Reading?
     var stale: Bool
     var connected: Bool
-    var busy: Bool
     var animate: Bool
     var chart: ChartData
 }
@@ -86,7 +85,6 @@ struct MenuView: View {
             reading: model.reading,
             stale: model.isStale,
             connected: model.connected,
-            busy: model.busy,
             animate: visible,
             chart: ChartData(points: model.history.points(range: model.chartRange, now: end),
                              end: end, range: model.chartRange))
@@ -112,8 +110,6 @@ private struct MenuContent: View, Equatable {
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
-            Divider()
-            outputs
             Divider()
             HStack {
                 Button("Refresh now") { model.refresh() }
@@ -162,45 +158,4 @@ private struct MenuContent: View, Equatable {
         .font(.callout)
     }
 
-    private var outputs: some View {
-        VStack(spacing: 8) {
-            ForEach([Output.ac, .dc], id: \.self) { output in
-                if state.reading?.canSwitch.contains(output) ?? true {
-                    // Label on the left, switch on the right edge, like the rows above.
-                    HStack {
-                        Text(output == .ac ? "AC output" : "DC / USB output")
-                        Spacer()
-                        Toggle(output == .ac ? "AC output" : "DC / USB output", isOn: binding(output))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .disabled(state.reading == nil || !state.connected || state.busy)
-                    }
-                }
-            }
-        }
-    }
-
-    private func binding(_ output: Output) -> Binding<Bool> {
-        Binding(
-            get: { state.reading?.isOn(output) ?? false },
-            set: { on in
-                // Turning an output off cuts power to whatever is plugged in
-                // (maybe this Mac, or the Wi-Fi router), so ask first.
-                if !on && !confirmOff(output) { return }
-                model.setOutput(output, on: on)
-            })
-    }
-
-    private func confirmOff(_ output: Output) -> Bool {
-        let name = output == .ac ? "AC" : "DC / USB"
-        let sockets = output == .ac ? "AC sockets" : "12 V and USB ports"
-        let now = formatPower(output == .ac ? state.reading?.acOut : state.reading?.dcOut)
-        let alert = NSAlert()
-        alert.messageText = "Turn off \(name) output?"
-        alert.informativeText = "Everything plugged into the \(sockets) loses power (now \(now))."
-        alert.addButton(withTitle: "Turn Off")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
-    }
 }
