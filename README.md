@@ -6,6 +6,8 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 
 **Version 1.1.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
 
+**[Download latest release](https://github.com/samplenull/bluetti-mac/releases/latest)** · [Download v1.1.0 ZIP](https://github.com/samplenull/bluetti-mac/releases/download/v1.1.0/BluettiMonitor-1.1.0.zip) · Universal build (Apple silicon / Intel)
+
 [Features](#features) · [Screenshots](#screenshots) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
 
 <p align="center">
@@ -84,7 +86,17 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 
 ## Build and install
 
-This fork currently builds from source. Requirements: macOS 14 or later, Xcode or the Command Line Tools, and a supported Bluetooth-enabled station.
+### Install a release
+
+1. Download the application ZIP from the [latest release](https://github.com/samplenull/bluetti-mac/releases/latest), rather than the automatically generated source-code archives.
+2. Extract the ZIP and move `Bluetti Monitor.app` to `/Applications`.
+3. Open the app and allow Bluetooth access when prompted.
+
+The release is ad-hoc signed, not notarized by Apple. macOS may block the first launch. If you trust the downloaded application, review the alert in **System Settings → Privacy & Security** and use **Open Anyway** if offered. You can also build from source instead. The universal binary targets Apple silicon and Intel; testing on an Intel Mac has not yet been confirmed.
+
+### Build from source
+
+Requirements: macOS 14 or later, Xcode or the Command Line Tools, and a supported Bluetooth-enabled station.
 
 ```bash
 git clone https://github.com/samplenull/bluetti-mac.git
@@ -94,7 +106,7 @@ swift test
 open "build/Bluetti Monitor.app"
 ```
 
-The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.1.0.zip`. The local build is ad-hoc signed; a distribution downloaded onto another Mac may require Developer ID signing and notarization.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.1.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
 
 On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
