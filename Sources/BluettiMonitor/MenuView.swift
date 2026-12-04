@@ -15,19 +15,18 @@ struct MenuBarLabel: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        MenuBarLabelContent(symbol: model.batterySymbol, text: model.menuBarText).equatable()
+        MenuBarLabelContent(presentation: model.menuPresentation).equatable()
     }
 }
 
 /// Redrawn only when the symbol or the text actually changes.
 private struct MenuBarLabelContent: View, Equatable {
-    let symbol: String
-    let text: String
+    let presentation: MenuBarPresentation
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
-            Text(text).monospacedDigit()
+            if let symbol = presentation.symbol { Image(systemName: symbol) }
+            if !presentation.text.isEmpty { Text(presentation.text).monospacedDigit() }
         }
     }
 }

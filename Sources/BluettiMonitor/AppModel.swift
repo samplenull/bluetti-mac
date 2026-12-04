@@ -18,6 +18,13 @@ final class AppModel: ObservableObject {
     @Published var interval: Double { didSet { save("interval", interval); scheduleRestart() } }
     @Published var keepConnected: Bool { didSet { save("keepConnected", keepConnected); scheduleRestart() } }
     @Published var showPower: Bool { didSet { save("showPower", showPower) } }
+    @Published var showBatteryPercent: Bool { didSet { save("showBatteryPercent", showBatteryPercent) } }
+    @Published var menuPowerStyle: MenuPowerStyle { didSet { save("menuPowerStyle", menuPowerStyle.rawValue) } }
+    @Published var menuBatteryIcon: MenuBatteryIcon { didSet { save("menuBatteryIcon", menuBatteryIcon.rawValue) } }
+    @Published var menuVoltage: MenuVoltageStyle { didSet { save("menuVoltage", menuVoltage.rawValue) } }
+    @Published var voltageLow: Double { didSet { save("voltageLow", voltageLow) } }
+    @Published var voltageHigh: Double { didSet { save("voltageHigh", voltageHigh) } }
+    @Published var menuShowETA: Bool { didSet { save("menuShowETA", menuShowETA) } }
     @Published var downloadPhoto: Bool { didSet { save("downloadPhoto", downloadPhoto); loadPicture() } }
     @Published var customImage: String { didSet { save("customImage", customImage); loadPicture() } }
     @Published var chartRange: Double { didSet { save("chartRange", chartRange) } }
@@ -50,6 +57,7 @@ final class AppModel: ObservableObject {
     private var restartTask: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
     private var ticks = 0
+    private var batteryActivity: MenuBatteryActivity = .idle
     private var keepMonitor = false
     /// What `loadPicture` last loaded (custom file / photo setting / model),
     /// so readings do not reload or re-download it every few seconds.
@@ -59,13 +67,24 @@ final class AppModel: ObservableObject {
         let d = UserDefaults.standard
         d.register(defaults: ["interval": 3.0, "keepConnected": true, "showPower": true,
                               "downloadPhoto": false, "chartRange": 3600.0,
-                              "voltageChartRange": 3600.0])
+                              "voltageChartRange": 3600.0, "showBatteryPercent": true,
+                              "menuPowerStyle": MenuPowerStyle.adaptive.rawValue,
+                              "menuBatteryIcon": MenuBatteryIcon.active.rawValue,
+                              "menuVoltage": MenuVoltageStyle.always.rawValue,
+                              "voltageLow": 207.0, "voltageHigh": 253.0, "menuShowETA": false])
         deviceID = d.string(forKey: "deviceID") ?? ""
         deviceModel = d.string(forKey: "deviceModel") ?? ""
         deviceName = d.string(forKey: "deviceName") ?? ""
         interval = d.double(forKey: "interval")
         keepConnected = d.bool(forKey: "keepConnected")
         showPower = d.bool(forKey: "showPower")
+        showBatteryPercent = d.bool(forKey: "showBatteryPercent")
+        menuPowerStyle = MenuPowerStyle(rawValue: d.string(forKey: "menuPowerStyle") ?? "") ?? .adaptive
+        menuBatteryIcon = MenuBatteryIcon(rawValue: d.string(forKey: "menuBatteryIcon") ?? "") ?? .active
+        menuVoltage = MenuVoltageStyle(rawValue: d.string(forKey: "menuVoltage") ?? "") ?? .always
+        voltageLow = min(230, max(160, d.double(forKey: "voltageLow")))
+        voltageHigh = max(231, min(280, d.double(forKey: "voltageHigh")))
+        menuShowETA = d.bool(forKey: "menuShowETA")
         downloadPhoto = d.bool(forKey: "downloadPhoto")
         customImage = d.string(forKey: "customImage") ?? ""
         chartRange = d.double(forKey: "chartRange")
@@ -105,6 +124,7 @@ final class AppModel: ObservableObject {
             if self.starting { self.starting = false }
             if !self.connected { self.connected = true }
             if self.error != nil { self.error = nil }
+            self.batteryActivity = MenuBatteryActivity.next(previous: self.batteryActivity, reading: reading)
             self.reading = reading
             if self.history.device != self.deviceID { self.history.setDevice(self.deviceID) }
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
@@ -143,6 +163,7 @@ final class AppModel: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.monitor?.stop()
             self.monitor = nil
+            self.batteryActivity = .idle
             self.reading = nil
             self.connected = false
             self.error = nil
@@ -220,26 +241,14 @@ final class AppModel: ObservableObject {
         return "\(Int((s / 3600).rounded())) h ago"
     }
 
-    /// SF Symbol for the menu bar.
-    var batterySymbol: String {
-        guard let soc = reading?.soc else { return "battery.0percent" }
-        if case .toFull = reading?.eta { return "battery.100percent.bolt" }
-        switch soc {
-        case 88...: return "battery.100percent"
-        case 63..<88: return "battery.75percent"
-        case 38..<63: return "battery.50percent"
-        case 13..<38: return "battery.25percent"
-        default: return "battery.0percent"
-        }
-    }
-
-    var menuBarText: String {
-        guard let r = reading, let soc = r.soc else { return "—" }
-        var text = "\(Int(soc))%"
-        if showPower && (r.totalIn > 0 || r.totalOut > 0) {
-            text += "  +\(Int(r.totalIn.rounded())) −\(Int(r.totalOut.rounded())) W"
-        }
-        return text
+    var menuPresentation: MenuBarPresentation {
+        MenuBarPresentation(
+            reading: reading, connected: connected && (reading.map {
+                Date().timeIntervalSince($0.updated) <= max(30, interval * 5)
+            } ?? false), activity: batteryActivity, showPower: showPower,
+            showPercent: showBatteryPercent, powerStyle: menuPowerStyle, batteryIcon: menuBatteryIcon,
+            voltageStyle: menuVoltage, lowVoltage: voltageLow, highVoltage: voltageHigh,
+            showETA: menuShowETA)
     }
 
     func chartData(range: Double) -> ChartData {
