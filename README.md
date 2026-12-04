@@ -1,162 +1,138 @@
 # Bluetti Monitor for macOS
 
-> Personal fork. Encrypted BLE support is based on upstream PR #1; the
-> connection mode is cached per station, and failed connections trigger
-> rediscovery. Encrypted stations remain read-only; output controls are
-> retained for supported unencrypted stations. This fork uses its own bundle
-> identifier and local history/cache directories.
->
-> **Fork features:** AC70P input voltage (register 1314, checked on hardware),
-> adaptive menu bar with configurable power, battery, voltage and ETA,
-> independent power and voltage charts, and a larger dashboard window.
-> Ranges: 15m, 1h, 3h, 12h, 24h, 3d, 7d. The existing JSON history stores
-> raw samples for one hour and minute summaries for seven days. Voltage
-> summaries preserve positive min/max and sample-weighted mean, as well as
-> zero sample counts; missing telemetry is not a measured zero. The app is
-> not an electrical protection or certified outage measurement device.
-> Settings are grouped into Station, Menu Bar, General and About.
-> The upstream release and screenshots linked below describe the original
-> application; build this fork from source to use these changes.
+A lightweight macOS menu bar monitor for BLUETTI portable power stations, with live power readings, AC input voltage history and a customizable compact status indicator.
 
-See your Bluetti power station from the Mac menu bar: how full the battery is, how much power
-comes in (grid, solar) and goes out (AC sockets, DC/USB), how long until it is full or empty, and
-switch the outputs on or off. The app talks to the station directly over Bluetooth LE, like the
-BLUETTI phone app does. No cloud, no account, no extra services. The macOS sibling of the
-[GNOME Shell extension](https://github.com/boglab33/bluetti-gnome).
+This is an independent personal fork of [boglab33/bluetti-mac](https://github.com/boglab33/bluetti-mac), originally developed as the macOS companion to [bluetti-gnome](https://github.com/boglab33/bluetti-gnome). It builds on the original project's local Bluetooth monitoring and extends it for everyday power and grid-voltage monitoring.
 
-**[Download the latest release](https://github.com/boglab33/bluetti-mac/releases/latest)** ·
-[Install](#install)
+**Version 1.1.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
+
+[Features](#features) · [Screenshots](#screenshots) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
 
 <p align="center">
-  <img src="docs/screenshots/menu-bar.png" width="181" alt="Menu bar item: battery icon, 100 %, +382 W in, −388 W out"><br>
-  <em>In the menu bar: battery level, total power in and out</em>
+  <img src="docs/screenshots/fork/dashboard.webp" width="900" alt="Bluetti Dashboard showing battery charge, power input and output, and AC input voltage history">
+</p>
+
+## Features
+
+- **Compact menu bar indicator:** battery percentage and power in two lines or a single line, with configurable font sizes, input/output colors, optional battery icon and direction markers.
+- **Live power flow:** battery charge, grid and solar/DC input, AC and DC/USB output, and estimated charging or runtime when available.
+- **AC input voltage:** real voltage readings from the AC70P, with configurable warning limits and a red lightning indicator in the menu bar when nonzero voltage falls outside them.
+- **Independent charts:** power/battery and voltage histories, each with its own range selector, hover details and larger views in the dashboard.
+- **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
+- **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
+- **Encrypted BLE support:** read-only telemetry for supported encrypted stations, including the AC70P tested with this fork. Output switching remains available where supported on unencrypted devices.
+
+No cloud account, telemetry upload or background service is required. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads are disabled by default.
+
+## Screenshots
+
+Real screenshots from version 1.1.0 running with a BLUETTI AC70P.
+
+<p align="center">
+  <img src="docs/screenshots/fork/menu-bar.webp" width="130" alt="Compact two-line menu bar indicator showing 100% battery and 91 W input"><br>
+  <em>Compact two-line status indicator</em>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/menu.png" width="380" alt="Menu: power-flow diagram with grid input, AC and DC/USB output around the battery ring at 100 %, history chart, AC mode and output switches">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/settings.png" width="380" alt="Settings: selected power station, Bluetooth scan, update interval, stay connected, menu bar, picture, launch at login">
-  <br>
-  <em>Left: click the menu bar item. Here the station passes grid power straight through to the AC
-  sockets while the battery stays full. Right: settings.</em>
+  <img src="docs/screenshots/fork/popover.webp" width="400" alt="Menu bar popover with live power flow, power history and AC input voltage chart">
 </p>
 
-## What it does
+<p align="center">
+  <em>Popover: live readings and independent history charts</em>
+</p>
 
-- **Menu bar**: battery icon, `90%  +1797 −546 W` (total input / total output).
-- **Menu**: an animated power-flow diagram (solar/DC and grid in, the battery ring with time to
-  full/empty, DC/USB and AC out; dots run faster with more power), a history chart of input,
-  output and battery level (15 min / 1 h / 24 h, hover for values), AC mode, and AC and DC/USB
-  output switches. USB ports follow DC. Turning an output off asks for confirmation first.
-- **Settings**: pick the station from a Bluetooth scan (otherwise the first one found is used),
-  update interval (default 3 s), stay connected or connect per reading, power in the menu bar,
-  picture (built-in symbol, the official product photo, or your own), launch at login.
-- **History**: every reading for the last hour and one-minute summaries for seven days, kept in
-  `~/Library/Application Support/BluettiMonitorPersonal/history.json` in this fork.
+<p align="center">
+  <img src="docs/screenshots/fork/settings.webp" width="680" alt="Settings with sidebar navigation, live menu bar preview, font sizes and custom power colors"><br>
+  <em>Settings: customize the layout, size, colors and displayed values</em>
+</p>
 
-Works fully with Bluetti models without BLE encryption (AC200PL, AC200M, AC300, AC500, EB3A, EP500
-and others; register maps for all 29 models in [bluetti-bt-lib](https://pypi.org/project/bluetti-bt-lib/)
-are included). Stations whose newer firmware encrypts Bluetooth (e.g. AC180, AC70, Elite 200 V2)
-are read-only: the app shows their readings but has no output switches for them. The Elite 200 V2
-(Bluetooth name `PR200V2…` or `E200V2…`) comes from unmerged bluetti-bt-lib pull requests and has
-not been checked against a real unit yet.
-Unofficial, not affiliated with BLUETTI.
+The dashboard (shown at the top) opens from the chart icon in the popover and uses the same live connection and history.
 
-Requires macOS 14 (Sonoma) or later.
+## Menu bar customization
 
-Development notes, protocol details, test checklist and current status: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The default layout is a compact two-line display: battery percentage above power. **Input first** shows total input power whenever it is positive, otherwise total output power. Colors distinguish the two directions without requiring extra text.
 
-## Install
+| Setting | Options |
+| --- | --- |
+| Layout | Two lines / one line |
+| Font size | Top or inline: 9–14 pt; power: 7–12 pt |
+| Power display | Input first / adaptive / input and output / load only / net power |
+| Battery icon | When active / always / never |
+| Battery percentage | Show / hide |
+| Direction marker | None / signs / arrows (Input first mode) |
+| Colors | Custom input and output colors, or monochrome |
+| Estimated time | Show / hide |
+| Voltage | Warning icon only / always / outside limits / never |
+| Voltage limits | Configurable; default 207–253 V |
 
-1. Download `BluettiMonitor-<version>.zip` from the
-   [latest release](https://github.com/boglab33/bluetti-mac/releases/latest) and unzip it.
-   The app runs on Apple silicon and Intel Macs.
-2. Move **Bluetti Monitor.app** to `/Applications`.
-3. Open it. The release is not signed with an Apple Developer ID yet, so macOS refuses to open
-   it the first time ("Apple could not verify…"). Click *Done*, then open
-   **System Settings → Privacy & Security**, scroll down to *"Bluetti Monitor" was blocked* and
-   click **Open Anyway**. Or, in Terminal:
+Adaptive and net power modes use the difference between reported input and output; this is not a direct measurement of battery current. Font sizes may be scaled down together to fit the available menu bar height.
 
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/Bluetti Monitor.app"
-   ```
+## Voltage monitoring and history
 
-4. Allow Bluetooth access when macOS asks. The app has no Dock icon, only the menu bar item.
-   Turn on *Launch at login* in its settings if you want it to start with the Mac.
+The AC70P input-voltage register is read over BLE (register `1314`, resolution 0.1 V). The graph automatically adjusts its voltage scale, includes a 230 V reference and highlights readings outside the configured limits. The dashboard provides a larger view of the same data.
 
-Close the BLUETTI phone app first: the station accepts only one Bluetooth connection at a time.
+Both charts offer `15m`, `1h`, `3h`, `12h`, `24h`, `3d`, and `7d` ranges. Each chart remembers its range independently; the popover and dashboard share the selected range for each chart type.
 
-## Build and run
+| Retention | Detail |
+| --- | --- |
+| Last hour | Individual readings |
+| Last seven days | One-minute summaries |
 
-You need Xcode or the Command Line Tools (`xcode-select --install`).
+Voltage summaries preserve positive minimum, maximum and sample-weighted mean, plus the number of measured zero-voltage samples. Zero means the station reports no AC input; missing telemetry (for example, during Mac sleep or BLE disconnection) is not a measured zero. Historical aggregates may obscure short transitions, so the app does not claim exact outage duration or utility-grid availability. A relay upstream of the station can also disconnect its input.
+
+This is a monitoring tool, not a calibrated voltage meter, electrical protection device or safety alarm.
+
+## Build and install
+
+This fork currently builds from source. Requirements: macOS 14 or later, Xcode or the Command Line Tools, and a supported Bluetooth-enabled station.
 
 ```bash
-scripts/build-app.sh
+git clone https://github.com/samplenull/bluetti-mac.git
+cd bluetti-mac
+swift test
+./scripts/build-app.sh
 open "build/Bluetti Monitor.app"
 ```
 
-On first start macOS asks for Bluetooth access; allow it. The app has no Dock icon, only the
-menu bar item. Move the app to `/Applications` and turn on *Launch at login* in its settings.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.1.0.zip`. The local build is ad-hoc signed; a distribution downloaded onto another Mac may require Developer ID signing and notarization.
 
-The ad-hoc signed build runs on the Mac that built it. A build downloaded from elsewhere is
-blocked by Gatekeeper unless it is signed with a Developer ID and notarized:
+On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
-```bash
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=notary scripts/build-app.sh
-```
+To install permanently, quit the app, move it to `/Applications`, then enable **Launch at login** in **Settings → General** if desired.
 
-(`NOTARY_PROFILE` is a keychain profile created with `xcrun notarytool store-credentials`.)
-For an unsigned build see step 3 of [Install](#install) (on macOS 15 and later, right-click →
-*Open* no longer bypasses Gatekeeper). `UNIVERSAL=1` builds for Apple silicon and Intel; release
-zips are built that way.
+For a universal Apple silicon / Intel build, use `UNIVERSAL=1 ./scripts/build-app.sh`.
 
-## How it works
+## Compatibility
 
-```
-Sources/BluettiCore/          Foundation only (except BluettiCrypto.swift); builds and tests on Linux too
-  Protocol.swift              Modbus framing (CRC16), register grouping, field parsing
-  Devices.swift               register maps, generated from bluetti-bt-lib (tools/gen_devices.py)
-  ExtraDevices.swift          hand-written maps not yet in bluetti-bt-lib (Elite 200 V2)
-  Encryption.swift            BLE key exchange and AES framing, ported from bluetti-bt-lib
-  AESCBC.swift                AES-CBC in plain Swift
-  BluettiCrypto.swift         MD5, ECDH and ECDSA P-256 (CryptoKit on macOS, swift-crypto on Linux)
-  Station.swift               reading, time-to-full/empty estimate, formatting
-  History.swift               history store for the chart
-Sources/BluettiMonitor/       the macOS app
-  Bluetooth.swift             CoreBluetooth: scan, connect, GATT notify/write
-  StationMonitor.swift        polling loop, output switching
-  AppModel.swift              settings, state, history file, login item
-  MenuView.swift              menu bar window
-  PowerFlowView.swift         animated power-flow diagram (Canvas)
-  HistoryChartView.swift      history chart (Swift Charts)
-  SettingsView.swift          settings window
-  Photos.swift                optional product photo download
-```
+This fork's encrypted BLE connection, live power and AC input voltage have been exercised on an AC70P. The inherited register maps cover other BLUETTI models, including AC180, AC200PL, AC200M, AC300, AC500, EB3A and EP500. Not every model or firmware version has been verified with this fork.
 
-Each reading is three Modbus "read registers" requests over the station's GATT service `FF00`.
-Encrypted stations first exchange keys with the app; after that every request and response is
-AES-encrypted.
-The station accepts **one BLE connection at a time**. With *Stay connected* on (the default), the
-BLUETTI phone app cannot connect. Turn it off, or raise the interval, if you need the app.
+- AC input voltage polling is currently implemented specifically for AC70P.
+- Encrypted stations are read-only; unencrypted output controls are available only on models with supported control registers.
+- The station may allow only one Bluetooth connection at a time. Disable **Stay connected** or quit the app to allow the phone app to connect.
+- Polling defaults to three seconds and can be changed in Station settings. Readings are sampled, not continuous.
 
-macOS does not show Bluetooth MAC addresses to apps; the station is remembered by the identifier
-CoreBluetooth assigns to it on this Mac.
+## Local data and implementation
 
-Tests (protocol, parsing, estimate, history), on macOS or Linux:
+The fork uses its own bundle identifier (`io.github.samplenull.bluetti-monitor`) and application support directory to keep its preferences and history separate from upstream.
 
-```bash
-swift test
-```
+History is stored in `~/Library/Application Support/BluettiMonitorPersonal/history.json`. No database or external service is needed.
 
-Regenerate the register maps after upgrading bluetti-bt-lib:
+| Component | Responsibility |
+| --- | --- |
+| `Sources/BluettiCore` | Modbus framing, device profiles, encryption, history aggregation and menu bar presentation |
+| `Sources/BluettiMonitor` | CoreBluetooth polling, app state, SwiftUI popover, dashboard, charts and settings |
+| `Tests/BluettiCoreTests` | Protocol, encryption, history and indicator logic tests |
+| `scripts/build-app.sh` | Build, app bundle and archive |
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install bluetti-bt-lib
-.venv/bin/python tools/gen_devices.py
-```
+See the [original development notes](docs/DEVELOPMENT.md) for inherited protocol details and architecture. Some of their status and release information predates the changes in this fork.
+
+## Credits
+
+- [boglab33/bluetti-mac](https://github.com/boglab33/bluetti-mac) — original macOS application and upstream project.
+- [boglab33/bluetti-gnome](https://github.com/boglab33/bluetti-gnome) — original GNOME Shell implementation.
+- [wildcatzita's upstream PR #1](https://github.com/boglab33/bluetti-mac/pull/1) — encrypted BLE implementation used as the basis for this fork's connection support.
+- [bluetti-bt-lib](https://github.com/Patrick762/bluetti-bt-lib) and [bluetti-registers](https://github.com/bluetti-community/bluetti-registers) — community protocol and register definitions.
 
 ## License
 
-GPL-2.0-or-later. The register maps come from bluetti-bt-lib (MIT, notice in `Devices.swift`).
-The BLE encryption is ported from bluetti-bt-lib and bluetti_mqtt (both MIT, notices in
-`Encryption.swift`).
+GPL-2.0-or-later, inherited from upstream. Register maps and encryption components retain their original MIT notices (see `Devices.swift` and `Encryption.swift`). This project is unofficial and is not affiliated with BLUETTI.
