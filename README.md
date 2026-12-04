@@ -1,11 +1,10 @@
 # Bluetti Monitor for macOS
 
-> Personal monitoring-only fork. All Modbus write commands are blocked.
-> Encrypted BLE support is based on upstream PR #1; the connection mode is
-> cached per station, and failed connections trigger rediscovery. This fork uses
-> its own bundle identifier and local history/cache directories. Upstream
-> documentation below describes the original app, including output controls
-> which are intentionally unavailable in this fork.
+> Personal fork. Encrypted BLE support is based on upstream PR #1; the
+> connection mode is cached per station, and failed connections trigger
+> rediscovery. Encrypted stations remain read-only; output controls are
+> retained for supported unencrypted stations. This fork uses its own bundle
+> identifier and local history/cache directories.
 
 See your Bluetti power station from the Mac menu bar: how full the battery is, how much power
 comes in (grid, solar) and goes out (AC sockets, DC/USB), how long until it is full or empty, and

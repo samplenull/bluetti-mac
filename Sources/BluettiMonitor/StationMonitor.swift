@@ -168,7 +168,7 @@ final class StationMonitor {
         }
         StationEncryptionHints.set(link.isEncrypted, for: link.peripheral.identifier)
         var reading = Reading(profile: profile, values: values)
-        reading.canSwitch = [] // This fork is monitoring-only.
+        if link.isEncrypted { reading.canSwitch = [] } // Encrypted links remain read-only.
         return reading
     }
 
@@ -191,4 +191,32 @@ final class StationMonitor {
         if stopped || !options.keepConnected { dropLink() }
     }
 
+    /// Switches an output; returns true once the station reports the new state.
+    func setOutput(_ output: Output, on: Bool) async throws -> Bool {
+        try await queue.run { [self] in
+            do {
+                let fresh = link?.connected != true
+                try await ensureLink()
+                // A link opened by saved identifier learns that the station is
+                // encrypted only from its challenge: read first, so no plain
+                // write reaches an encrypted station.
+                if fresh { _ = try await readNow() }
+                if link?.isEncrypted == true {
+                    throw BLEError("Output switching is not supported on encrypted stations yet")
+                }
+                guard let field = profile?.switches[output], let link else {
+                    throw BLEError("\(output.rawValue.uppercased()) output cannot be switched on this model")
+                }
+                _ = try await link.request(.write(field.addr, value: on ? 1 : 0))
+                try await Task.sleep(for: .seconds(1))
+                let reading = try await readNow()
+                onReading(reading)
+                if !options.keepConnected { dropLink() }
+                return reading.isOn(output) == on
+            } catch {
+                dropLink()
+                throw error
+            }
+        }
+    }
 }

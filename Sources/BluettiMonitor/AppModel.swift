@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var starting = true
     @Published private(set) var history = History()
     @Published private(set) var picture: NSImage?
+    @Published private(set) var busy = false
     /// Ticks every 5 s while the menu is open, so "updated N s ago" and
     /// staleness stay current. Nothing shows it while the menu is closed.
     @Published private(set) var now = Date()
@@ -162,6 +163,21 @@ final class AppModel: ObservableObject {
         deviceName = station.name
         deviceModel = station.model
         deviceID = station.id.uuidString
+    }
+
+    func setOutput(_ output: Output, on: Bool) {
+        guard let monitor, !busy else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            let name = output == .ac ? "AC" : "DC / USB"
+            do {
+                let ok = try await monitor.setOutput(output, on: on)
+                if !ok { showAlert("The power station did not confirm switching \(name) \(on ? "on" : "off").") }
+            } catch {
+                showAlert("Could not switch the \(name) output: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func showAlert(_ text: String) {

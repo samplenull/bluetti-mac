@@ -238,7 +238,6 @@ final class BLELink: NSObject, CBPeripheralDelegate {
 
     /// Sends a Modbus command and returns the response payload.
     func request(_ cmd: Command, timeout: Double = 5) async throws -> [UInt8] {
-        guard cmd.function == Command.read else { throw BLEError("This monitor is read-only") }
         guard connected, writeChar != nil else { throw BLEError("Not connected") }
         guard response == nil else { throw BLEError("Request already in flight") }
         if session != nil {
