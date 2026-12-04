@@ -101,7 +101,8 @@ final class AppModel: ObservableObject {
             self.reading = reading
             if self.history.device != self.deviceID { self.history.setDevice(self.deviceID) }
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
-                             output: reading.totalOut, soc: reading.soc ?? 0)
+                             output: reading.totalOut, soc: reading.soc ?? 0,
+                             acInputVoltage: reading.acInputVoltage)
             self.loadPicture() // no-op unless the model became known
         }
         monitor.onError = { [weak self, weak monitor] message in
