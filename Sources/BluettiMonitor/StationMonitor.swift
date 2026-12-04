@@ -118,7 +118,9 @@ final class StationMonitor {
             throw BLEError("Unsupported model: \(options.model ?? "unknown")")
         }
         self.profile = profile
-        let link = BLELink(peripheral: peripheral, central: central, encrypted: encrypted)
+        let encryptedHint: Bool? = model == "AC70P" ? true : encrypted
+        NSLog("[BLE-TRACE] model=\\(model), encrypted=\\(String(describing: encryptedHint))")
+        let link = BLELink(peripheral: peripheral, central: central, encrypted: encryptedHint)
         do {
             try await link.open()
         } catch {
