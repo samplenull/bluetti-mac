@@ -31,6 +31,7 @@ private struct MenuBarLabelContent: View, Equatable {
     let colored: Bool
     let inputColor: String
     let outputColor: String
+    @Environment(\.colorScheme) private var colorScheme
 
     private var powerColor: Color {
         guard colored else { return .primary }
@@ -46,25 +47,53 @@ private struct MenuBarLabelContent: View, Equatable {
     }
 
     var body: some View {
+        // MenuBarExtra extracts Text/Image from its label rather than hosting
+        // an arbitrary SwiftUI hierarchy. Render the complete label as a single
+        // image, including both rows and the independent warning glyph.
+        if let image = renderedImage() {
+            Image(nsImage: image)
+                .renderingMode(image.isTemplate ? .template : .original)
+                .accessibilityLabel(presentation.text + (presentation.voltageWarning ? ", AC input voltage outside limits" : ""))
+        } else {
+            Text(presentation.text.isEmpty ? "—" : presentation.text)
+        }
+    }
+
+    @MainActor
+    private func renderedImage() -> NSImage? {
+        let renderer = ImageRenderer(content: graphic
+            .environment(\.colorScheme, colorScheme)
+            .fixedSize())
+        renderer.scale = max(2, NSScreen.main?.backingScaleFactor ?? 2)
+        guard let image = renderer.nsImage, image.size.height > 0 else { return nil }
+        // Keep the logical image within the status bar's available height.
+        // Scaling the whole image preserves both lines, even at larger font sizes.
+        if image.size.height > 20 {
+            let factor = 20 / image.size.height
+            image.size = NSSize(width: ceil(image.size.width * factor), height: 20)
+        }
+        let usesColor = presentation.voltageWarning ||
+            (colored && (presentation.lowBattery || presentation.direction == .input || presentation.direction == .output))
+        image.isTemplate = !usesColor
+        return image
+    }
+
+    private var graphic: some View {
         HStack(spacing: 3) {
             if let symbol = presentation.symbol { Image(systemName: symbol) }
             if layout == .stacked, presentation.percent != nil, presentation.power != nil {
-                // Fit both lines into the menu bar without adding vertical padding.
-                VStack(spacing: 0) {
+                VStack(spacing: -2) {
                     Text(presentation.percent ?? "")
                         .font(.system(size: topSize, weight: .semibold))
                         .foregroundStyle(percentColor)
-                        .frame(height: topSize + 1)
                     Text(presentation.power ?? "")
                         .font(.system(size: bottomSize, weight: .medium))
                         .foregroundStyle(powerColor)
-                        .frame(height: bottomSize + 1)
                 }
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(minWidth: 30)
-                .frame(maxHeight: 23)
                 if let extra = presentation.extra {
                     Text(extra).font(.system(size: topSize)).monospacedDigit()
                 }
@@ -90,7 +119,7 @@ private struct MenuBarLabelContent: View, Equatable {
         }
         .font(.system(size: topSize, weight: .medium))
         .monospacedDigit()
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: true, vertical: true)
     }
 }
 
