@@ -13,23 +13,123 @@ import SwiftUI
 
 struct MenuBarLabel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        MenuBarLabelContent(symbol: model.batterySymbol, text: model.menuBarText).equatable()
+        MenuBarLabelContent(presentation: model.menuPresentation,
+                            layout: model.menuLayout, topSize: model.menuTopSize,
+                            bottomSize: model.menuBottomSize, colored: model.menuColored,
+                            inputColor: model.menuInputColor, outputColor: model.menuOutputColor,
+                            colorScheme: colorScheme).equatable()
     }
 }
 
 /// Redrawn only when the symbol or the text actually changes.
 private struct MenuBarLabelContent: View, Equatable {
-    let symbol: String
-    let text: String
+    let presentation: MenuBarPresentation
+    let layout: MenuLayout
+    let topSize: Double
+    let bottomSize: Double
+    let colored: Bool
+    let inputColor: String
+    let outputColor: String
+    let colorScheme: ColorScheme
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-            Text(text).monospacedDigit()
+    private var powerColor: Color {
+        guard colored else { return .primary }
+        switch presentation.direction {
+        case .input: return menuHexColor(inputColor)
+        case .output: return menuHexColor(outputColor)
+        case .neutral, .both: return .primary
         }
     }
+
+    private var percentColor: Color {
+        colored && presentation.lowBattery ? .red : .primary
+    }
+
+    var body: some View {
+        // MenuBarExtra extracts Text/Image from its label rather than hosting
+        // an arbitrary SwiftUI hierarchy. Render the complete label as a single
+        // image, including both rows and the independent warning glyph.
+        if let image = renderedImage() {
+            Image(nsImage: image)
+                .renderingMode(image.isTemplate ? .template : .original)
+                .accessibilityLabel(presentation.text + (presentation.voltageWarning ? ", AC input voltage outside limits" : ""))
+        } else {
+            Text(presentation.text.isEmpty ? "—" : presentation.text)
+        }
+    }
+
+    @MainActor
+    private func renderedImage() -> NSImage? {
+        let renderer = ImageRenderer(content: graphic
+            .environment(\.colorScheme, colorScheme)
+            .fixedSize())
+        renderer.scale = max(2, NSScreen.main?.backingScaleFactor ?? 2)
+        guard let image = renderer.nsImage, image.size.height > 0 else { return nil }
+        // Keep the logical image within the status bar's available height.
+        // Scaling the whole image preserves both lines, even at larger font sizes.
+        if image.size.height > 20 {
+            let factor = 20 / image.size.height
+            image.size = NSSize(width: ceil(image.size.width * factor), height: 20)
+        }
+        let usesColor = presentation.voltageWarning ||
+            (colored && (presentation.lowBattery || presentation.direction == .input || presentation.direction == .output))
+        image.isTemplate = !usesColor
+        return image
+    }
+
+    private var graphic: some View {
+        HStack(spacing: 3) {
+            if let symbol = presentation.symbol { Image(systemName: symbol) }
+            if layout == .stacked, presentation.percent != nil, presentation.power != nil {
+                VStack(spacing: -2) {
+                    Text(presentation.percent ?? "")
+                        .font(.system(size: topSize, weight: .semibold))
+                        .foregroundStyle(percentColor)
+                    Text(presentation.power ?? "")
+                        .font(.system(size: bottomSize, weight: .medium))
+                        .foregroundStyle(powerColor)
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(minWidth: 30)
+                if let extra = presentation.extra {
+                    Text(extra).font(.system(size: topSize)).monospacedDigit()
+                }
+            } else {
+                if let percent = presentation.percent {
+                    Text(percent).foregroundStyle(percentColor)
+                }
+                if let power = presentation.power {
+                    Text(power).foregroundStyle(powerColor)
+                }
+                if let extra = presentation.extra { Text(extra) }
+                if presentation.percent == nil && presentation.power == nil &&
+                    presentation.extra == nil && !presentation.text.isEmpty {
+                    Text(presentation.text)
+                }
+            }
+            if presentation.voltageWarning {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.red)
+                    .accessibilityLabel("AC input voltage outside limits")
+            }
+        }
+        .font(.system(size: topSize, weight: .medium))
+        .monospacedDigit()
+        .fixedSize(horizontal: true, vertical: true)
+    }
+}
+
+func menuHexColor(_ hex: String) -> Color {
+    let value = UInt32(hex, radix: 16) ?? 0x33B873
+    return Color(red: Double((value >> 16) & 255) / 255,
+                 green: Double((value >> 8) & 255) / 255,
+                 blue: Double(value & 255) / 255)
 }
 
 /// Everything the menu shows.
@@ -43,6 +143,10 @@ struct MenuState: Equatable {
     var busy: Bool
     var animate: Bool
     var chart: ChartData
+    var voltageChart: ChartData
+    var voltageGap: Double
+    var voltageLow: Double
+    var voltageHigh: Double
 }
 
 struct MenuView: View {
@@ -77,8 +181,6 @@ struct MenuView: View {
     }
 
     private func makeState() -> MenuState {
-        let now = model.now.timeIntervalSince1970
-        let end = max(now, model.reading?.updated.timeIntervalSince1970 ?? 0)
         return MenuState(
             title: model.model.isEmpty ? "Bluetti" : "Bluetti \(model.model)",
             status: model.status,
@@ -88,8 +190,9 @@ struct MenuView: View {
             connected: model.connected,
             busy: model.busy,
             animate: visible,
-            chart: ChartData(points: model.history.points(range: model.chartRange, now: end),
-                             end: end, range: model.chartRange))
+            chart: model.chartData(range: model.chartRange),
+            voltageChart: model.chartData(range: model.voltageChartRange),
+            voltageGap: model.voltageGap, voltageLow: model.voltageLow, voltageHigh: model.voltageHigh)
     }
 }
 
@@ -99,6 +202,7 @@ private struct MenuContent: View, Equatable {
     /// this view, only a new `state` does.
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     static func == (a: MenuContent, b: MenuContent) -> Bool { a.state == b.state }
 
@@ -109,25 +213,42 @@ private struct MenuContent: View, Equatable {
             PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
+            if state.reading?.acInputVoltage != nil || state.voltageChart.points.contains(where: { $0.voltage != nil }) {
+                Divider()
+                VoltageChartView(data: state.voltageChart,
+                                 range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
+                                 liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
+                                 maxGap: state.voltageGap,
+                                 lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
+            }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
             Divider()
             outputs
             Divider()
-            HStack {
-                Button("Refresh now") { model.refresh() }
+            HStack(spacing: 14) {
+                Button {
+                    openWindow(id: "dashboard")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: { Image(systemName: "chart.xyaxis.line") }
+                    .help("Dashboard").accessibilityLabel("Dashboard")
                 Spacer()
-                Button("Settings…") {
+                Button {
                     NSApp.activate(ignoringOtherApps: true)
                     openSettings()
-                }
-                Button("Quit") { NSApp.terminate(nil) }
+                } label: { Image(systemName: "gearshape") }
+                    .help("Settings").accessibilityLabel("Settings")
+                Button {
+                    NSApp.terminate(nil)
+                } label: { Image(systemName: "power") }
+                    .help("Quit").accessibilityLabel("Quit")
             }
+            .font(.system(size: 15))
             .buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 380)
+        .frame(width: 400)
     }
 
     private var header: some View {

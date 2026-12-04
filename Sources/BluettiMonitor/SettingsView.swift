@@ -11,8 +11,55 @@ struct SettingsView: View {
     @State private var scanError: String?
     @State private var scanned = false
 
+    private enum Page: String, CaseIterable {
+        case station = "Station"
+        case menuBar = "Menu Bar"
+        case general = "General"
+        case about = "About"
+
+        var icon: String {
+            switch self {
+            case .station: return "bolt.batteryblock"
+            case .menuBar: return "menubar.rectangle"
+            case .general: return "gearshape"
+            case .about: return "info.circle"
+            }
+        }
+    }
+
+    @State private var page: Page? = .station
+
     var body: some View {
-        Form {
+        HStack(spacing: 0) {
+            List(Page.allCases, id: \.self, selection: $page) { item in
+                Label(item.rawValue, systemImage: item.icon)
+                    .tag(item)
+            }
+            .listStyle(.sidebar)
+            .frame(width: 168)
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text((page ?? .station).rawValue)
+                    .font(.title2.weight(.semibold))
+                    .padding(.horizontal, 22)
+                    .padding(.top, 20)
+                Form {
+                    switch page ?? .station {
+                    case .station: stationSettings
+                    case .menuBar: menuBarSettings
+                    case .general: generalSettings
+                    case .about: aboutSettings
+                    }
+                }
+                .formStyle(.grouped)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(width: 680, height: 520)
+    }
+
+    @ViewBuilder
+    private var stationSettings: some View {
             Section("Power station") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -71,13 +118,79 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Menu bar") {
-                Toggle(isOn: $model.showPower) {
-                    Text("Show power")
-                    Text("Total input and output next to the battery level, e.g. +1650 −450 W")
-                }
-            }
+    }
 
+    @ViewBuilder
+    private var menuBarSettings: some View {
+        Section("Preview") {
+            HStack {
+                Spacer()
+                MenuBarLabel().environmentObject(model)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                Spacer()
+            }
+        }
+        Section("Layout") {
+            Picker("Layout", selection: $model.menuLayout) {
+                ForEach(MenuLayout.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            Stepper(value: $model.menuTopSize, in: 9...14) {
+                Text("Top / inline size: \(Int(model.menuTopSize)) pt")
+            }
+            Stepper(value: $model.menuBottomSize, in: 7...12) {
+                Text("Power size: \(Int(model.menuBottomSize)) pt")
+            }
+            .disabled(model.menuLayout == .inline)
+            Toggle("Color power and low battery", isOn: $model.menuColored)
+            ColorPicker("Input color", selection: colorBinding($model.menuInputColor), supportsOpacity: false)
+                .disabled(!model.menuColored)
+            ColorPicker("Output color", selection: colorBinding($model.menuOutputColor), supportsOpacity: false)
+                .disabled(!model.menuColored)
+        }
+        Section {
+            Toggle("Show battery percentage", isOn: $model.showBatteryPercent)
+            Picker("Battery icon", selection: $model.menuBatteryIcon) {
+                ForEach(MenuBatteryIcon.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            Toggle("Show power", isOn: $model.showPower)
+            Picker("Power display", selection: $model.menuPowerStyle) {
+                ForEach(MenuPowerStyle.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            .disabled(!model.showPower)
+            Picker("Direction marker", selection: $model.menuMarker) {
+                ForEach(MenuPowerMarker.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            .disabled(!model.showPower || model.menuPowerStyle != .priority)
+            Toggle("Show estimated time remaining", isOn: $model.menuShowETA)
+        } header: {
+            Text("Battery and power")
+        } footer: {
+            Text("Input first displays input power whenever it is positive; otherwise output power. Adaptive uses estimated battery activity.")
+        }
+        Section {
+            Picker("Show voltage", selection: $model.menuVoltage) {
+                ForEach(MenuVoltageStyle.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            Stepper(value: $model.voltageLow, in: 160...230, step: 1) {
+                Text("Lower limit: \(Int(model.voltageLow)) V")
+            }
+            Stepper(value: $model.voltageHigh, in: 231...280, step: 1) {
+                Text("Upper limit: \(Int(model.voltageHigh)) V")
+            }
+        } header: {
+            Text("AC input voltage")
+        } footer: {
+            Text("Warning icon: red lightning for positive voltage outside limits. Zero input is shown separately in the chart. Limits also highlight chart readings; they do not control the grid.")
+        }
+    }
+
+    @ViewBuilder
+    private var generalSettings: some View {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
+                                                        set: { model.launchAtLogin = $0 }))
+            }
             Section("Picture in the menu") {
                 Toggle(isOn: $model.downloadPhoto) {
                     Text("Official product photo")
@@ -98,13 +211,26 @@ struct SettingsView: View {
                 }
             }
 
-            Section("General") {
-                Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin },
-                                                        set: { model.launchAtLogin = $0 }))
-            }
+    }
+
+    private var aboutSettings: some View {
+        Section("Bluetti Monitor") {
+            LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+            Text("Personal fork · Unofficial · GPL-2.0-or-later")
+                .foregroundStyle(.secondary)
+            Link("Source code", destination: URL(string: "https://github.com/samplenull/bluetti-mac")!)
+            Link("Upstream project", destination: URL(string: "https://github.com/boglab33/bluetti-mac")!)
         }
-        .formStyle(.grouped)
-        .frame(width: 480, height: 800)
+    }
+
+    private func colorBinding(_ hex: Binding<String>) -> Binding<Color> {
+        Binding(get: { menuHexColor(hex.wrappedValue) }, set: { color in
+            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+            hex.wrappedValue = String(format: "%02X%02X%02X",
+                Int((min(1, max(0, rgb.redComponent)) * 255).rounded()),
+                Int((min(1, max(0, rgb.greenComponent)) * 255).rounded()),
+                Int((min(1, max(0, rgb.blueComponent)) * 255).rounded()))
+        })
     }
 
     private func scan() {

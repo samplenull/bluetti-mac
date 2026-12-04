@@ -61,6 +61,7 @@ final class StationMonitor {
     private var profile: DeviceProfile?
     private var loopTask: Task<Void, Never>?
     private var failures = 0
+    private var voltageProbeDisabled = false
     private var wake = false
     private var stopped = false
     /// The sleep between polls; cancelled to wake the loop early.
@@ -169,6 +170,22 @@ final class StationMonitor {
         StationEncryptionHints.set(link.isEncrypted, for: link.peripheral.identifier)
         var reading = Reading(profile: profile, values: values)
         if link.isEncrypted { reading.canSwitch = [] } // Encrypted links remain read-only.
+        // AC70P: upstream bluetti-bt-lib documents register 1314, 0.1 V.
+        // Probe separately so an unsupported register cannot discard the core reading.
+        if profile.model == "AC70P", !voltageProbeDisabled {
+            do {
+                let payload = try await link.request(.read(1314, count: 1))
+                guard payload.count == 2 else { throw BLEError("Invalid voltage response length") }
+                let voltage = Double(Int(payload[0]) * 256 + Int(payload[1])) / 10
+                guard voltage <= 300 else { throw BLEError("Voltage register returned an implausible value") }
+                reading.acInputVoltage = voltage
+            } catch {
+                voltageProbeDisabled = true
+                NSLog("[VOLTAGE-PROBE] disabled: %@", error.localizedDescription)
+                // Do not reuse a link that might still deliver a late probe response.
+                dropLink()
+            }
+        }
         return reading
     }
 

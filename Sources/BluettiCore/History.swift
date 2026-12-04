@@ -1,25 +1,66 @@
-// Power and battery history for the chart: every reading for the last hour,
-// one-minute averages for the last 24 hours.
+// Power, battery and voltage history: raw readings for one hour,
+// one-minute summaries for seven days.
 
 import Foundation
+
+/// Zero is a measured absence of AC input; nil means no voltage telemetry.
+/// Positive samples alone contribute to online min/max/mean.
+public struct VoltageSummary: Codable, Equatable, Sendable {
+    public private(set) var onlineCount = 0
+    public private(set) var zeroCount = 0
+    public private(set) var sum = 0.0
+    public private(set) var minimum: Double?
+    public private(set) var maximum: Double?
+
+    public var count: Int { onlineCount + zeroCount }
+    public var average: Double? { onlineCount > 0 ? sum / Double(onlineCount) : nil }
+    public var plotMinimum: Double? { zeroCount > 0 ? 0 : minimum }
+    public var plotMaximum: Double? { maximum ?? (zeroCount > 0 ? 0 : nil) }
+    public var plotAverage: Double? { average ?? (zeroCount > 0 ? 0 : nil) }
+
+    public init() {}
+
+    public init?(sample: Double?) {
+        guard let sample, sample.isFinite, sample >= 0 else { return nil }
+        if sample == 0 {
+            zeroCount = 1
+        } else {
+            onlineCount = 1
+            sum = sample
+            minimum = sample
+            maximum = sample
+        }
+    }
+
+    public mutating func merge(_ other: VoltageSummary) {
+        onlineCount += other.onlineCount
+        zeroCount += other.zeroCount
+        sum += other.sum
+        if let v = other.minimum { minimum = min(minimum ?? v, v) }
+        if let v = other.maximum { maximum = max(maximum ?? v, v) }
+    }
+}
 
 public struct HistoryPoint: Codable, Equatable, Sendable {
     public var t: Double // unix seconds
     public var input: Double
     public var output: Double
     public var soc: Double
+    public var voltage: VoltageSummary?
 
-    public init(t: Double, input: Double, output: Double, soc: Double) {
+    public init(t: Double, input: Double, output: Double, soc: Double,
+                voltage: VoltageSummary? = nil) {
         self.t = t
         self.input = input
         self.output = output
         self.soc = soc
+        self.voltage = voltage
     }
 }
 
 public struct History: Codable, Sendable {
     public static let rawKeep: Double = 3600
-    public static let minutesKeep: Double = 24 * 3600
+    public static let minutesKeep: Double = 7 * 24 * 3600
 
     public var device = ""
     public private(set) var raw: [HistoryPoint] = []
@@ -33,9 +74,12 @@ public struct History: Codable, Sendable {
         var input = 0.0
         var output = 0.0
         var soc = 0.0
+        var voltage: VoltageSummary?
+        var lastSample: Double?
 
         var point: HistoryPoint {
-            HistoryPoint(t: minute + 30, input: input / Double(n), output: output / Double(n), soc: soc)
+            HistoryPoint(t: lastSample ?? minute + 30, input: input / Double(n),
+                         output: output / Double(n), soc: soc, voltage: voltage)
         }
     }
 
@@ -55,19 +99,31 @@ public struct History: Codable, Sendable {
     }
 
     @discardableResult
-    public mutating func add(t: Double, input: Double, output: Double, soc: Double) -> Bool {
+    public mutating func add(t: Double, input: Double, output: Double, soc: Double,
+                             acInputVoltage: Double? = nil) -> Bool {
         guard t > last else { return false }
         last = t
-        raw.append(HistoryPoint(t: t, input: input, output: output, soc: soc))
+        let voltage = VoltageSummary(sample: acInputVoltage)
+        raw.append(HistoryPoint(t: t, input: input, output: output, soc: soc, voltage: voltage))
         raw.removeAll { $0.t < t - Self.rawKeep }
 
         let minute = (t / 60).rounded(.down) * 60
         if let b = bucket, b.minute != minute { flush() }
+        // Also expire old minutes immediately after a long monitoring gap.
+        if let first = minutes.first, first.t < t - Self.minutesKeep {
+            minutes.removeAll { $0.t < t - Self.minutesKeep }
+        }
         var b = bucket ?? Bucket(minute: minute)
         b.n += 1
         b.input += input
         b.output += output
         b.soc = soc
+        b.lastSample = t
+        if let voltage {
+            var summary = b.voltage ?? VoltageSummary()
+            summary.merge(voltage)
+            b.voltage = summary
+        }
         bucket = b
         return true
     }
@@ -82,9 +138,9 @@ public struct History: Codable, Sendable {
     /// Points of the last `range` seconds, oldest first.
     public func points(range: Double, now: Double) -> [HistoryPoint] {
         let from = now - range
-        if range <= Self.rawKeep { return raw.filter { $0.t >= from } }
-        var pts = minutes.filter { $0.t >= from }
-        if let b = bucket, b.n > 0 { pts.append(b.point) }
+        if range <= Self.rawKeep { return raw.filter { $0.t >= from && $0.t <= now } }
+        var pts = minutes.filter { $0.t >= from && $0.t <= now }
+        if let b = bucket, b.n > 0, b.point.t >= from, b.point.t <= now { pts.append(b.point) }
         return pts
     }
 
@@ -92,7 +148,8 @@ public struct History: Codable, Sendable {
     public mutating func trim(now: Double) {
         raw.removeAll { $0.t < now - Self.rawKeep }
         minutes.removeAll { $0.t < now - Self.minutesKeep }
-        last = raw.last?.t ?? 0
+        if let b = bucket, b.point.t < now - Self.minutesKeep { bucket = nil }
+        last = max(raw.last?.t ?? 0, minutes.last?.t ?? 0, bucket?.point.t ?? 0)
     }
 }
 
@@ -124,9 +181,42 @@ public func downsample(_ pts: [HistoryPoint], maxPoints: Int) -> [HistoryPoint] 
     return stride(from: 0, to: pts.count, by: size).map { start in
         let chunk = pts[start..<min(start + size, pts.count)]
         let n = Double(chunk.count)
+        let voltage = summarizeVoltage(chunk)
         return HistoryPoint(t: chunk.map(\.t).reduce(0, +) / n,
                             input: chunk.map(\.input).reduce(0, +) / n,
                             output: chunk.map(\.output).reduce(0, +) / n,
-                            soc: chunk.last!.soc)
+                            soc: chunk.last!.soc, voltage: voltage)
     }
+}
+
+/// Missing telemetry breaks a run. Fully zero, mixed and online-only summaries
+/// are kept apart so thinning cannot average outages into ordinary voltage.
+public func voltageRuns(_ pts: [HistoryPoint], maxGap: Double) -> [[HistoryPoint]] {
+    var out: [[HistoryPoint]] = []
+    var run: [HistoryPoint] = []
+    func kind(_ v: VoltageSummary) -> Int {
+        v.onlineCount == 0 ? 0 : v.zeroCount > 0 ? 1 : 2
+    }
+    for p in pts {
+        guard let v = p.voltage, v.count > 0 else {
+            if !run.isEmpty { out.append(run); run = [] }
+            continue
+        }
+        if let prev = run.last, let pv = prev.voltage,
+           p.t - prev.t > maxGap || kind(pv) != kind(v) {
+            out.append(run)
+            run = []
+        }
+        run.append(p)
+    }
+    if !run.isEmpty { out.append(run) }
+    return out
+}
+
+public func summarizeVoltage<S: Sequence>(_ pts: S) -> VoltageSummary? where S.Element == HistoryPoint {
+    var result = VoltageSummary()
+    for p in pts {
+        if let v = p.voltage { result.merge(v) }
+    }
+    return result.count > 0 ? result : nil
 }
