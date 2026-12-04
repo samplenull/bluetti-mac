@@ -7,6 +7,8 @@ struct VoltageChartView: View {
     @Binding var range: Double
     let liveVoltage: Double?
     let maxGap: Double
+    var lowVoltage: Double = 207
+    var highVoltage: Double = 253
     var height: CGFloat = 132
     @State private var hover: HistoryPoint?
 
@@ -30,7 +32,7 @@ struct VoltageChartView: View {
                 Text("AC Input Voltage").font(.headline)
                 Spacer()
                 Text(format(liveVoltage)).font(.headline.monospacedDigit())
-                    .foregroundStyle(liveVoltage == 0 ? Color.flowOrange : Color.primary)
+                    .foregroundStyle(voltageColor(liveVoltage, normal: .primary))
             }
             HistoryRangePicker(range: $range)
             ZStack {
@@ -67,7 +69,13 @@ struct VoltageChartView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).foregroundStyle(.secondary)
             Text(format(value)).monospacedDigit()
+                .foregroundStyle(voltageColor(value, normal: .primary))
         }
+    }
+
+    private func voltageColor(_ voltage: Double?, normal: Color = .flowGreen) -> Color {
+        if voltage == 0 { return .flowOrange }
+        return isAbnormalVoltage(voltage, low: lowVoltage, high: highVoltage) ? .flowRed : normal
     }
 
     private func chart(runs: [Run], lower: Double, upper: Double) -> some View {
@@ -78,17 +86,20 @@ struct VoltageChartView: View {
                        let avg = v.plotAverage {
                         RuleMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
                                  yStart: .value("Min", low), yEnd: .value("Max", high))
-                            .foregroundStyle(Color.flowGreen.opacity(0.25))
+                            .foregroundStyle((isAbnormalVoltage(v.minimum, low: lowVoltage, high: highVoltage) ||
+                                              isAbnormalVoltage(v.maximum, low: lowVoltage, high: highVoltage)
+                                              ? Color.flowRed : Color.flowGreen).opacity(0.35))
                         LineMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
                                  y: .value("Voltage", avg),
                                  series: .value("Run", run.id))
-                            .foregroundStyle(avg == 0 ? Color.flowOrange : Color.flowGreen)
+                            .foregroundStyle(voltageColor(avg))
                             .lineStyle(StrokeStyle(lineWidth: 1.5))
-                        if run.points.count == 1 || v.zeroCount > 0 {
+                        if run.points.count == 1 || v.zeroCount > 0 ||
+                            isAbnormalVoltage(avg, low: lowVoltage, high: highVoltage) {
                             PointMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
                                       y: .value("Voltage", v.zeroCount > 0 ? 0 : avg))
                                 .symbolSize(12)
-                                .foregroundStyle(v.zeroCount > 0 ? Color.flowOrange : Color.flowGreen)
+                                .foregroundStyle(voltageColor(v.zeroCount > 0 ? 0 : avg))
                         }
                     }
                 }
@@ -96,6 +107,16 @@ struct VoltageChartView: View {
             RuleMark(y: .value("Nominal", 230.0))
                 .foregroundStyle(Color.secondary.opacity(0.45))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            if lowVoltage >= lower && lowVoltage <= upper {
+                RuleMark(y: .value("Low limit", lowVoltage))
+                    .foregroundStyle(Color.flowRed.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+            }
+            if highVoltage >= lower && highVoltage <= upper {
+                RuleMark(y: .value("High limit", highVoltage))
+                    .foregroundStyle(Color.flowRed.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+            }
             if let hover {
                 RuleMark(x: .value("Time", Date(timeIntervalSince1970: hover.t)))
                     .foregroundStyle(Color.secondary.opacity(0.6))

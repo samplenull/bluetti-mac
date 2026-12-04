@@ -131,6 +131,23 @@ struct SettingsView: View {
                 Spacer()
             }
         }
+        Section("Layout") {
+            Picker("Layout", selection: $model.menuLayout) {
+                ForEach(MenuLayout.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            Stepper(value: $model.menuTopSize, in: 9...14) {
+                Text("Top / inline size: \(Int(model.menuTopSize)) pt")
+            }
+            Stepper(value: $model.menuBottomSize, in: 7...12) {
+                Text("Power size: \(Int(model.menuBottomSize)) pt")
+            }
+            .disabled(model.menuLayout == .inline)
+            Toggle("Color power and low battery", isOn: $model.menuColored)
+            ColorPicker("Input color", selection: colorBinding($model.menuInputColor), supportsOpacity: false)
+                .disabled(!model.menuColored)
+            ColorPicker("Output color", selection: colorBinding($model.menuOutputColor), supportsOpacity: false)
+                .disabled(!model.menuColored)
+        }
         Section {
             Toggle("Show battery percentage", isOn: $model.showBatteryPercent)
             Picker("Battery icon", selection: $model.menuBatteryIcon) {
@@ -141,11 +158,15 @@ struct SettingsView: View {
                 ForEach(MenuPowerStyle.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
             }
             .disabled(!model.showPower)
+            Picker("Direction marker", selection: $model.menuMarker) {
+                ForEach(MenuPowerMarker.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }
+            .disabled(!model.showPower || model.menuPowerStyle != .priority)
             Toggle("Show estimated time remaining", isOn: $model.menuShowETA)
         } header: {
             Text("Battery and power")
         } footer: {
-            Text("Adaptive displays load during passthrough and signed net power during estimated charging or discharging.")
+            Text("Input first displays input power whenever it is positive; otherwise output power. Adaptive uses estimated battery activity.")
         }
         Section {
             Picker("Show voltage", selection: $model.menuVoltage) {
@@ -160,7 +181,7 @@ struct SettingsView: View {
         } header: {
             Text("AC input voltage")
         } footer: {
-            Text("Limits only affect the menu bar display. This app does not protect equipment or control the grid.")
+            Text("Warning icon: red lightning for positive voltage outside limits. Zero input is shown separately in the chart. Limits also highlight chart readings; they do not control the grid.")
         }
     }
 
@@ -200,6 +221,16 @@ struct SettingsView: View {
             Link("Source code", destination: URL(string: "https://github.com/samplenull/bluetti-mac")!)
             Link("Upstream project", destination: URL(string: "https://github.com/boglab33/bluetti-mac")!)
         }
+    }
+
+    private func colorBinding(_ hex: Binding<String>) -> Binding<Color> {
+        Binding(get: { menuHexColor(hex.wrappedValue) }, set: { color in
+            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+            hex.wrappedValue = String(format: "%02X%02X%02X",
+                Int((min(1, max(0, rgb.redComponent)) * 255).rounded()),
+                Int((min(1, max(0, rgb.greenComponent)) * 255).rounded()),
+                Int((min(1, max(0, rgb.blueComponent)) * 255).rounded()))
+        })
     }
 
     private func scan() {

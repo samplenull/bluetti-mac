@@ -25,6 +25,13 @@ final class AppModel: ObservableObject {
     @Published var voltageLow: Double { didSet { save("voltageLow", voltageLow) } }
     @Published var voltageHigh: Double { didSet { save("voltageHigh", voltageHigh) } }
     @Published var menuShowETA: Bool { didSet { save("menuShowETA", menuShowETA) } }
+    @Published var menuLayout: MenuLayout { didSet { save("menuLayout", menuLayout.rawValue) } }
+    @Published var menuMarker: MenuPowerMarker { didSet { save("menuMarker", menuMarker.rawValue) } }
+    @Published var menuTopSize: Double { didSet { save("menuTopSize", menuTopSize) } }
+    @Published var menuBottomSize: Double { didSet { save("menuBottomSize", menuBottomSize) } }
+    @Published var menuColored: Bool { didSet { save("menuColored", menuColored) } }
+    @Published var menuInputColor: String { didSet { save("menuInputColor", menuInputColor) } }
+    @Published var menuOutputColor: String { didSet { save("menuOutputColor", menuOutputColor) } }
     @Published var downloadPhoto: Bool { didSet { save("downloadPhoto", downloadPhoto); loadPicture() } }
     @Published var customImage: String { didSet { save("customImage", customImage); loadPicture() } }
     @Published var chartRange: Double { didSet { save("chartRange", chartRange) } }
@@ -65,12 +72,28 @@ final class AppModel: ObservableObject {
 
     private init() {
         let d = UserDefaults.standard
+        // Migrate the previous prototype defaults once, without changing history.
+        if !d.bool(forKey: "compactMenuMigration") {
+            if d.string(forKey: "menuPowerStyle") == nil || d.string(forKey: "menuPowerStyle") == MenuPowerStyle.adaptive.rawValue {
+                d.set(MenuPowerStyle.priority.rawValue, forKey: "menuPowerStyle")
+            }
+            if d.string(forKey: "menuBatteryIcon") == nil || d.string(forKey: "menuBatteryIcon") == MenuBatteryIcon.active.rawValue {
+                d.set(MenuBatteryIcon.never.rawValue, forKey: "menuBatteryIcon")
+            }
+            if d.string(forKey: "menuVoltage") == nil || d.string(forKey: "menuVoltage") == MenuVoltageStyle.always.rawValue {
+                d.set(MenuVoltageStyle.warning.rawValue, forKey: "menuVoltage")
+            }
+            d.set(true, forKey: "compactMenuMigration")
+        }
         d.register(defaults: ["interval": 3.0, "keepConnected": true, "showPower": true,
                               "downloadPhoto": false, "chartRange": 3600.0,
                               "voltageChartRange": 3600.0, "showBatteryPercent": true,
-                              "menuPowerStyle": MenuPowerStyle.adaptive.rawValue,
-                              "menuBatteryIcon": MenuBatteryIcon.active.rawValue,
-                              "menuVoltage": MenuVoltageStyle.always.rawValue,
+                              "menuPowerStyle": MenuPowerStyle.priority.rawValue,
+                              "menuBatteryIcon": MenuBatteryIcon.never.rawValue,
+                              "menuVoltage": MenuVoltageStyle.warning.rawValue,
+                              "menuLayout": MenuLayout.stacked.rawValue, "menuMarker": MenuPowerMarker.none.rawValue,
+                              "menuTopSize": 11.0, "menuBottomSize": 9.0, "menuColored": true,
+                              "menuInputColor": "33B873", "menuOutputColor": "F29C42",
                               "voltageLow": 207.0, "voltageHigh": 253.0, "menuShowETA": false])
         deviceID = d.string(forKey: "deviceID") ?? ""
         deviceModel = d.string(forKey: "deviceModel") ?? ""
@@ -85,6 +108,13 @@ final class AppModel: ObservableObject {
         voltageLow = min(230, max(160, d.double(forKey: "voltageLow")))
         voltageHigh = max(231, min(280, d.double(forKey: "voltageHigh")))
         menuShowETA = d.bool(forKey: "menuShowETA")
+        menuLayout = MenuLayout(rawValue: d.string(forKey: "menuLayout") ?? "") ?? .stacked
+        menuMarker = MenuPowerMarker(rawValue: d.string(forKey: "menuMarker") ?? "") ?? .none
+        menuTopSize = min(14, max(9, d.double(forKey: "menuTopSize")))
+        menuBottomSize = min(12, max(7, d.double(forKey: "menuBottomSize")))
+        menuColored = d.bool(forKey: "menuColored")
+        menuInputColor = d.string(forKey: "menuInputColor") ?? "33B873"
+        menuOutputColor = d.string(forKey: "menuOutputColor") ?? "F29C42"
         downloadPhoto = d.bool(forKey: "downloadPhoto")
         customImage = d.string(forKey: "customImage") ?? ""
         chartRange = d.double(forKey: "chartRange")
@@ -248,7 +278,7 @@ final class AppModel: ObservableObject {
             } ?? false), activity: batteryActivity, showPower: showPower,
             showPercent: showBatteryPercent, powerStyle: menuPowerStyle, batteryIcon: menuBatteryIcon,
             voltageStyle: menuVoltage, lowVoltage: voltageLow, highVoltage: voltageHigh,
-            showETA: menuShowETA)
+            showETA: menuShowETA, marker: menuMarker)
     }
 
     func chartData(range: Double) -> ChartData {

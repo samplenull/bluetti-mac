@@ -33,4 +33,31 @@ final class MenuBarPresentationTests: XCTestCase {
         r.acInputVoltage = 190
         XCTAssertEqual(present(r, voltage: .abnormal).text, "50% · 100 W · 190 V")
     }
+    func testInputFirstAndVoltageWarning() {
+        var r = Reading(model: "AC70P", soc: 100, acIn: 530, dcIn: 0, acOut: 93, dcOut: 0)
+        r.acInputVoltage = 189
+        func label(_ r: Reading, connected: Bool = true) -> MenuBarPresentation {
+            MenuBarPresentation(reading: r, connected: connected, activity: .idle,
+                                showPower: true, showPercent: true, powerStyle: .priority,
+                                batteryIcon: .never, voltageStyle: .warning, lowVoltage: 207,
+                                highVoltage: 253, showETA: false)
+        }
+        XCTAssertEqual(label(r).percent, "100%")
+        XCTAssertEqual(label(r).power, "530 W")
+        XCTAssertEqual(label(r).direction, .input)
+        XCTAssertTrue(label(r).voltageWarning)
+        XCTAssertNil(label(r).extra)
+        XCTAssertFalse(label(r, connected: false).voltageWarning)
+        r.acIn = 0
+        r.acInputVoltage = 0
+        XCTAssertEqual(label(r).power, "93 W")
+        XCTAssertEqual(label(r).direction, .output)
+        XCTAssertFalse(label(r).voltageWarning)
+        r.acInputVoltage = nil
+        XCTAssertFalse(label(r).voltageWarning)
+        r.acInputVoltage = 254
+        XCTAssertTrue(label(r).voltageWarning)
+        r.acInputVoltage = 240
+        XCTAssertFalse(label(r).voltageWarning)
+    }
 }

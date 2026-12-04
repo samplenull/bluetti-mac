@@ -24,7 +24,9 @@ struct DashboardView: View {
                     metric("Battery", model.reading?.soc.map { "\(Int($0.rounded()))%" } ?? "—", "battery.75percent")
                     metric("Input", formatPower(model.reading.map(\.totalIn)), "arrow.down.circle")
                     metric("Output", formatPower(model.reading.map(\.totalOut)), "arrow.up.circle")
-                    metric("AC Voltage", model.reading?.acInputVoltage.map { String(format: "%.1f V", $0) } ?? "—", "bolt")
+                    metric("AC Voltage", model.reading?.acInputVoltage.map { String(format: "%.1f V", $0) } ?? "—", "bolt",
+                           color: model.isStale ? .primary : model.reading?.acInputVoltage == 0 ? .flowOrange :
+                            isAbnormalVoltage(model.reading?.acInputVoltage, low: model.voltageLow, high: model.voltageHigh) ? .flowRed : .primary)
                 }
                 .opacity(model.isStale ? 0.55 : 1)
                 GroupBox("Power history") {
@@ -36,7 +38,8 @@ struct DashboardView: View {
                     VoltageChartView(data: model.chartData(range: model.voltageChartRange),
                                      range: $model.voltageChartRange,
                                      liveVoltage: model.isStale ? nil : model.reading?.acInputVoltage,
-                                     maxGap: model.voltageGap, height: 220)
+                                     maxGap: model.voltageGap,
+                                     lowVoltage: model.voltageLow, highVoltage: model.voltageHigh, height: 220)
                         .padding(8)
                 }
             }
@@ -48,11 +51,12 @@ struct DashboardView: View {
         .onDisappear { model.dashboardVisible = false }
     }
 
-    private func metric(_ title: String, _ value: String, _ icon: String) -> some View {
+    private func metric(_ title: String, _ value: String, _ icon: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon)
                 .font(.callout).foregroundStyle(.secondary)
             Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(color)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

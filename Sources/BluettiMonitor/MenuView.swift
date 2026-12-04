@@ -15,20 +15,90 @@ struct MenuBarLabel: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        MenuBarLabelContent(presentation: model.menuPresentation).equatable()
+        MenuBarLabelContent(presentation: model.menuPresentation,
+                            layout: model.menuLayout, topSize: model.menuTopSize,
+                            bottomSize: model.menuBottomSize, colored: model.menuColored,
+                            inputColor: model.menuInputColor, outputColor: model.menuOutputColor).equatable()
     }
 }
 
 /// Redrawn only when the symbol or the text actually changes.
 private struct MenuBarLabelContent: View, Equatable {
     let presentation: MenuBarPresentation
+    let layout: MenuLayout
+    let topSize: Double
+    let bottomSize: Double
+    let colored: Bool
+    let inputColor: String
+    let outputColor: String
 
-    var body: some View {
-        HStack(spacing: 4) {
-            if let symbol = presentation.symbol { Image(systemName: symbol) }
-            if !presentation.text.isEmpty { Text(presentation.text).monospacedDigit() }
+    private var powerColor: Color {
+        guard colored else { return .primary }
+        switch presentation.direction {
+        case .input: return menuHexColor(inputColor)
+        case .output: return menuHexColor(outputColor)
+        case .neutral, .both: return .primary
         }
     }
+
+    private var percentColor: Color {
+        colored && presentation.lowBattery ? .red : .primary
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let symbol = presentation.symbol { Image(systemName: symbol) }
+            if layout == .stacked, presentation.percent != nil, presentation.power != nil {
+                // Fit both lines into the menu bar without adding vertical padding.
+                VStack(spacing: 0) {
+                    Text(presentation.percent ?? "")
+                        .font(.system(size: topSize, weight: .semibold))
+                        .foregroundStyle(percentColor)
+                        .frame(height: topSize + 1)
+                    Text(presentation.power ?? "")
+                        .font(.system(size: bottomSize, weight: .medium))
+                        .foregroundStyle(powerColor)
+                        .frame(height: bottomSize + 1)
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(minWidth: 30)
+                .frame(maxHeight: 23)
+                if let extra = presentation.extra {
+                    Text(extra).font(.system(size: topSize)).monospacedDigit()
+                }
+            } else {
+                if let percent = presentation.percent {
+                    Text(percent).foregroundStyle(percentColor)
+                }
+                if let power = presentation.power {
+                    Text(power).foregroundStyle(powerColor)
+                }
+                if let extra = presentation.extra { Text(extra) }
+                if presentation.percent == nil && presentation.power == nil &&
+                    presentation.extra == nil && !presentation.text.isEmpty {
+                    Text(presentation.text)
+                }
+            }
+            if presentation.voltageWarning {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.red)
+                    .accessibilityLabel("AC input voltage outside limits")
+            }
+        }
+        .font(.system(size: topSize, weight: .medium))
+        .monospacedDigit()
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+func menuHexColor(_ hex: String) -> Color {
+    let value = UInt32(hex, radix: 16) ?? 0x33B873
+    return Color(red: Double((value >> 16) & 255) / 255,
+                 green: Double((value >> 8) & 255) / 255,
+                 blue: Double(value & 255) / 255)
 }
 
 /// Everything the menu shows.
@@ -44,6 +114,8 @@ struct MenuState: Equatable {
     var chart: ChartData
     var voltageChart: ChartData
     var voltageGap: Double
+    var voltageLow: Double
+    var voltageHigh: Double
 }
 
 struct MenuView: View {
@@ -89,7 +161,7 @@ struct MenuView: View {
             animate: visible,
             chart: model.chartData(range: model.chartRange),
             voltageChart: model.chartData(range: model.voltageChartRange),
-            voltageGap: model.voltageGap)
+            voltageGap: model.voltageGap, voltageLow: model.voltageLow, voltageHigh: model.voltageHigh)
     }
 }
 
@@ -115,7 +187,8 @@ private struct MenuContent: View, Equatable {
                 VoltageChartView(data: state.voltageChart,
                                  range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
                                  liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
-                                 maxGap: state.voltageGap)
+                                 maxGap: state.voltageGap,
+                                 lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
             }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
