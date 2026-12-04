@@ -1,5 +1,5 @@
 // History chart: input (green area), output (orange area) and battery level
-// (blue line), for the last 15 min / 1 h / 24 h. Hover shows the values.
+// (blue line), with selectable ranges from 15 minutes to seven days.
 
 import BluettiCore
 import Charts
@@ -79,10 +79,11 @@ struct HistoryChartView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
+                Text("Power").font(.headline)
+                Spacer()
                 legend("In", .flowGreen)
                 legend("Out", .flowOrange)
                 legend("Battery", .flowBlue)
-                Spacer()
             }
             HistoryRangePicker(range: $range)
 
@@ -178,7 +179,7 @@ struct HistoryChartView: View {
 
     private func tooltip(_ p: HistoryPoint) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(date(p.t), format: .dateTime.hour().minute())
+            Text(date(p.t), format: .dateTime.day().month().hour().minute())
             Text("In \(formatPower(p.input))").foregroundStyle(Color.flowGreen)
             Text("Out \(formatPower(p.output))").foregroundStyle(Color.flowOrange)
             Text("Battery \(Int(p.soc.rounded()))%").foregroundStyle(Color.flowBlue)

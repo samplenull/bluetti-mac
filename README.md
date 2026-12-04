@@ -5,6 +5,18 @@
 > rediscovery. Encrypted stations remain read-only; output controls are
 > retained for supported unencrypted stations. This fork uses its own bundle
 > identifier and local history/cache directories.
+>
+> **Fork features:** AC70P input voltage (register 1314, checked on hardware),
+> adaptive menu bar with configurable power, battery, voltage and ETA,
+> independent power and voltage charts, and a larger dashboard window.
+> Ranges: 15m, 1h, 3h, 12h, 24h, 3d, 7d. The existing JSON history stores
+> raw samples for one hour and minute summaries for seven days. Voltage
+> summaries preserve positive min/max and sample-weighted mean, as well as
+> zero sample counts; missing telemetry is not a measured zero. The app is
+> not an electrical protection or certified outage measurement device.
+> Settings are grouped into Station, Menu Bar, General and About.
+> The upstream release and screenshots linked below describe the original
+> application; build this fork from source to use these changes.
 
 See your Bluetti power station from the Mac menu bar: how full the battery is, how much power
 comes in (grid, solar) and goes out (AC sockets, DC/USB), how long until it is full or empty, and
@@ -39,8 +51,8 @@ BLUETTI phone app does. No cloud, no account, no extra services. The macOS sibli
 - **Settings**: pick the station from a Bluetooth scan (otherwise the first one found is used),
   update interval (default 3 s), stay connected or connect per reading, power in the menu bar,
   picture (built-in symbol, the official product photo, or your own), launch at login.
-- **History**: every reading for the last hour and one-minute averages for 24 hours, kept in
-  `~/Library/Application Support/BluettiMonitor/history.json`.
+- **History**: every reading for the last hour and one-minute summaries for seven days, kept in
+  `~/Library/Application Support/BluettiMonitorPersonal/history.json` in this fork.
 
 Works fully with Bluetti models without BLE encryption (AC200PL, AC200M, AC300, AC500, EB3A, EP500
 and others; register maps for all 29 models in [bluetti-bt-lib](https://pypi.org/project/bluetti-bt-lib/)

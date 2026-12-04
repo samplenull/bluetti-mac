@@ -20,7 +20,11 @@ struct VoltageChartView: View {
         let runs = voltageRuns(data.points, maxGap: maxGap).enumerated().map { i, run in
             Run(id: i, points: downsample(run, maxPoints: max(2, 500 * run.count / max(data.points.count, 1))))
         }
-        let upper = max(260, ceil((summary?.maximum ?? 0) / 20) * 20)
+        // Zoom into live voltage fluctuations unless measured zero requires
+        // the full axis. Always include nominal voltage as a reference.
+        let lower = (summary?.zeroCount ?? 0) > 0 || summary == nil
+            ? 0 : max(0, floor((min(summary?.minimum ?? 230, 230) - 10) / 10) * 10)
+        let upper = max(250, ceil(((summary?.maximum ?? 230) + 10) / 10) * 10)
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("AC Input Voltage").font(.headline)
@@ -30,7 +34,7 @@ struct VoltageChartView: View {
             }
             HistoryRangePicker(range: $range)
             ZStack {
-                chart(runs: runs, upper: upper)
+                chart(runs: runs, lower: lower, upper: upper)
                 if summary == nil {
                     Text("No voltage data").font(.callout).foregroundStyle(.secondary)
                 }
@@ -66,7 +70,7 @@ struct VoltageChartView: View {
         }
     }
 
-    private func chart(runs: [Run], upper: Double) -> some View {
+    private func chart(runs: [Run], lower: Double, upper: Double) -> some View {
         Chart {
             ForEach(runs) { run in
                 ForEach(run.points, id: \.t) { p in
@@ -89,7 +93,7 @@ struct VoltageChartView: View {
                     }
                 }
             }
-            RuleMark(y: .value("Nominal", 230))
+            RuleMark(y: .value("Nominal", 230.0))
                 .foregroundStyle(Color.secondary.opacity(0.45))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             if let hover {
@@ -98,9 +102,9 @@ struct VoltageChartView: View {
             }
         }
         .chartXScale(domain: Date(timeIntervalSince1970: data.end - data.range)...Date(timeIntervalSince1970: data.end))
-        .chartYScale(domain: 0...upper)
+        .chartYScale(domain: lower...upper)
         .chartYAxis {
-            AxisMarks(position: .leading, values: [0.0, 100, 200, upper]) { value in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine()
                 AxisValueLabel {
                     if let voltage = value.as(Double.self) { Text("\(Int(voltage)) V").font(.caption2) }

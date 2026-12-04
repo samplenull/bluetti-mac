@@ -109,6 +109,10 @@ public struct History: Codable, Sendable {
 
         let minute = (t / 60).rounded(.down) * 60
         if let b = bucket, b.minute != minute { flush() }
+        // Also expire old minutes immediately after a long monitoring gap.
+        if let first = minutes.first, first.t < t - Self.minutesKeep {
+            minutes.removeAll { $0.t < t - Self.minutesKeep }
+        }
         var b = bucket ?? Bucket(minute: minute)
         b.n += 1
         b.input += input
