@@ -13,12 +13,14 @@ import SwiftUI
 
 struct MenuBarLabel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         MenuBarLabelContent(presentation: model.menuPresentation,
                             layout: model.menuLayout, topSize: model.menuTopSize,
                             bottomSize: model.menuBottomSize, colored: model.menuColored,
-                            inputColor: model.menuInputColor, outputColor: model.menuOutputColor).equatable()
+                            inputColor: model.menuInputColor, outputColor: model.menuOutputColor,
+                            colorScheme: colorScheme).equatable()
     }
 }
 
@@ -31,7 +33,7 @@ private struct MenuBarLabelContent: View, Equatable {
     let colored: Bool
     let inputColor: String
     let outputColor: String
-    @Environment(\.colorScheme) private var colorScheme
+    let colorScheme: ColorScheme
 
     private var powerColor: Color {
         guard colored else { return .primary }
