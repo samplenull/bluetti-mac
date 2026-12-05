@@ -129,49 +129,40 @@ private struct MenuBarLabelContent: View, Equatable {
     }
 }
 
-/// A small monochrome portable power station, rather than a Mac battery.
-/// The handle and case identify the device; the display shows charge bars,
-/// and the right-hand port becomes a lightning bolt while charging.
+/// Bold portable power-station silhouette with four large charge segments.
+/// The charge level is the only dynamic detail inside the icon.
 private struct StationStatusGlyph: View {
     let state: StationIconState
 
     var body: some View {
-        Canvas { context, size in
+        Canvas { context, _ in
             let ink = GraphicsContext.Shading.color(.primary)
-            let outline = StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
-            let handle = Path(roundedRect: CGRect(x: 7, y: 1, width: 8, height: 5),
-                              cornerRadius: 1.5)
+            let outline = StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
+            var handle = Path()
+            handle.move(to: CGPoint(x: 9, y: 5.8))
+            handle.addLine(to: CGPoint(x: 9, y: 3.2))
+            handle.addQuadCurve(to: CGPoint(x: 11, y: 1.6), control: CGPoint(x: 9, y: 1.6))
+            handle.addLine(to: CGPoint(x: 17, y: 1.6))
+            handle.addQuadCurve(to: CGPoint(x: 19, y: 3.2), control: CGPoint(x: 19, y: 1.6))
+            handle.addLine(to: CGPoint(x: 19, y: 5.8))
             context.stroke(handle, with: ink, style: outline)
-            let body = Path(roundedRect: CGRect(x: 1, y: 5, width: 20, height: 11),
-                            cornerRadius: 2.5)
+            let body = Path(roundedRect: CGRect(x: 1.6, y: 5.8, width: 24.8, height: 12.4),
+                            cornerRadius: 2.8)
             context.stroke(body, with: ink, style: outline)
-            let display = Path(roundedRect: CGRect(x: 3.7, y: 7.5, width: 10, height: 6),
-                               cornerRadius: 1)
-            context.stroke(display, with: ink, lineWidth: 0.8)
             if let bars = state.bars {
                 for i in 0..<bars {
-                    let bar = Path(CGRect(x: 5 + CGFloat(i) * 2, y: 9, width: 1.25, height: 3))
+                    let bar = Path(roundedRect: CGRect(x: 4.4 + CGFloat(i) * 5.1,
+                                                        y: 8.5, width: 4, height: 7),
+                                   cornerRadius: 0.8)
                     context.fill(bar, with: ink)
                 }
             } else {
-                context.fill(Path(CGRect(x: 7.5, y: 10, width: 2.5, height: 1)), with: ink)
-            }
-            if state.charging {
-                var bolt = Path()
-                bolt.move(to: CGPoint(x: 18.4, y: 7.1))
-                bolt.addLine(to: CGPoint(x: 15.2, y: 11))
-                bolt.addLine(to: CGPoint(x: 17, y: 11))
-                bolt.addLine(to: CGPoint(x: 16.3, y: 14))
-                bolt.addLine(to: CGPoint(x: 19.4, y: 9.8))
-                bolt.addLine(to: CGPoint(x: 17.6, y: 9.8))
-                bolt.closeSubpath()
-                context.fill(bolt, with: ink)
-            } else {
-                context.fill(Path(ellipseIn: CGRect(x: 15.8, y: 9, width: 1.4, height: 1.4)), with: ink)
-                context.fill(Path(ellipseIn: CGRect(x: 18, y: 9, width: 1.4, height: 1.4)), with: ink)
+                let dash = Path(roundedRect: CGRect(x: 11, y: 11.3, width: 6, height: 1.6),
+                                cornerRadius: 0.8)
+                context.fill(dash, with: ink)
             }
         }
-        .frame(width: 22, height: 17)
+        .frame(width: 28, height: 20)
     }
 }
 

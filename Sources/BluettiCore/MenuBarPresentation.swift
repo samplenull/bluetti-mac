@@ -65,15 +65,12 @@ public enum MenuBatteryActivity: Equatable, Sendable {
 /// into four bars so the icon does not redraw for every fractional change.
 public struct StationIconState: Equatable, Sendable {
     public let bars: Int?
-    public let charging: Bool
-
-    public init(soc: Double?, charging: Bool) {
+    public init(soc: Double?) {
         if let soc, soc.isFinite {
             bars = soc <= 0 ? 0 : min(4, Int(ceil(min(soc, 100) / 25)))
         } else {
             bars = nil
         }
-        self.charging = charging
     }
 }
 
@@ -163,7 +160,7 @@ public struct MenuBarPresentation: Equatable, Sendable {
 
         let showIcon = batteryIcon == .always || (batteryIcon == .active && activity != .idle)
         stationIcon = (showIcon || (parts.isEmpty && !voltageWarning))
-            ? StationIconState(soc: r.soc, charging: activity == .charging)
+            ? StationIconState(soc: r.soc)
             : nil
         symbol = nil
         text = parts.joined(separator: " · ")
