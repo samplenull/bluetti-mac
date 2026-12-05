@@ -21,8 +21,34 @@ final class MenuBarPresentationTests: XCTestCase {
         let activity = MenuBatteryActivity.next(previous: .idle, reading: r)
         XCTAssertEqual(activity, .discharging)
         XCTAssertEqual(present(r, activity: activity).text, "100% · −93 W · 0 V")
-        XCTAssertNotNil(present(r, activity: activity).symbol)
+        XCTAssertEqual(present(r, activity: activity).stationIcon, StationIconState(soc: 100))
+        XCTAssertNil(present(r, activity: activity).symbol)
         XCTAssertEqual(present(r, connected: false).text, "—")
+    }
+
+    func testUnsignedETAAndStationIcon() {
+        func label(_ r: Reading, activity: MenuBatteryActivity, connected: Bool = true) -> MenuBarPresentation {
+            MenuBarPresentation(reading: r, connected: connected, activity: activity,
+                                showPower: true, showPercent: true, powerStyle: .priority,
+                                batteryIcon: .active, voltageStyle: .never,
+                                lowVoltage: 207, highVoltage: 253, showETA: true, marker: .sign)
+        }
+        let charging = Reading(model: "AC70P", soc: 50, acIn: 216, acOut: 0)
+        let discharging = Reading(model: "AC70P", soc: 50, acIn: 0, acOut: 108)
+        XCTAssertEqual(label(charging, activity: .charging).extra, "2 h")
+        XCTAssertEqual(label(charging, activity: .charging).power, "+216 W")
+        XCTAssertEqual(label(discharging, activity: .discharging).extra, "4 h")
+        XCTAssertEqual(label(discharging, activity: .discharging).power, "−108 W")
+        XCTAssertEqual(label(charging, activity: .charging).stationIcon, StationIconState(soc: 50))
+        XCTAssertEqual(label(discharging, activity: .discharging).stationIcon?.bars, 2)
+        XCTAssertEqual(label(charging, activity: .charging).stationIcon,
+                       label(discharging, activity: .discharging).stationIcon)
+        XCTAssertNil(label(discharging, activity: .discharging, connected: false).stationIcon)
+        XCTAssertNil(label(discharging, activity: .discharging, connected: false).extra)
+        XCTAssertNil(StationIconState(soc: nil).bars)
+        XCTAssertEqual(StationIconState(soc: 0).bars, 0)
+        XCTAssertEqual(StationIconState(soc: 1).bars, 1)
+        XCTAssertEqual(StationIconState(soc: 100).bars, 4)
     }
 
     func testHysteresisAndUnknownVoltage() {

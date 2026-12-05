@@ -9,6 +9,7 @@ import ServiceManagement
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
+    let telegramNotifications = TelegramNotifications()
 
     // MARK: Settings (UserDefaults)
 
@@ -129,6 +130,7 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(for: .seconds(5), tolerance: .seconds(1))
                 guard let self else { return }
                 if self.menuVisible || self.dashboardVisible { self.now = Date() }
+                self.telegramNotifications.pump()
                 self.ticks += 1
                 if self.ticks % 60 == 0 { self.saveHistory() } // every 5 minutes
             }
@@ -160,6 +162,7 @@ final class AppModel: ObservableObject {
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
                              output: reading.totalOut, soc: reading.soc ?? 0,
                              acInputVoltage: reading.acInputVoltage)
+            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval)
             self.loadPicture() // no-op unless the model became known
         }
         monitor.onError = { [weak self, weak monitor] message in
@@ -167,6 +170,7 @@ final class AppModel: ObservableObject {
             if self.starting { self.starting = false }
             if self.connected { self.connected = false }
             if self.error != message { self.error = message }
+            self.telegramNotifications.interrupt()
         }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
@@ -191,6 +195,7 @@ final class AppModel: ObservableObject {
         restartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled else { return }
+            self.telegramNotifications.interrupt()
             self.monitor?.stop()
             self.monitor = nil
             self.batteryActivity = .idle
@@ -323,6 +328,9 @@ final class AppModel: ObservableObject {
         guard let data = try? Data(contentsOf: historyURL),
               var loaded = try? JSONDecoder().decode(History.self, from: data) else { return }
         loaded.trim(now: Date().timeIntervalSince1970)
+        if deviceModel == "AC70P", !deviceID.isEmpty, loaded.device == deviceID {
+            loaded.normalizeLegacyAC70PNoise()
+        }
         history = loaded
     }
 

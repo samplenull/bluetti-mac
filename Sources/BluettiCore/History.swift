@@ -3,7 +3,16 @@
 
 import Foundation
 
-/// Zero is a measured absence of AC input; nil means no voltage telemetry.
+/// AC70P can report a small residual AC input voltage with no mains input.
+/// This device-specific noise floor is independent of user-defined sag limits.
+public let ac70pVoltageNoiseFloor: Double = 2
+
+public func normalizeAC70PInputVoltage(_ voltage: Double) -> Double {
+    guard voltage.isFinite, voltage >= 0 else { return voltage }
+    return voltage < ac70pVoltageNoiseFloor ? 0 : voltage
+}
+
+/// Zero represents absent AC input; nil means no voltage telemetry.
 /// Positive samples alone contribute to online min/max/mean.
 public struct VoltageSummary: Codable, Equatable, Sendable {
     public private(set) var onlineCount = 0
@@ -30,6 +39,17 @@ public struct VoltageSummary: Codable, Equatable, Sendable {
             minimum = sample
             maximum = sample
         }
+    }
+
+    /// Normalize only summaries entirely below the noise floor. Mixed
+    /// historical aggregates cannot be reconstructed from min/max/sum.
+    fileprivate mutating func normalizeLegacyAC70PNoise() {
+        guard onlineCount > 0, let maximum, maximum < ac70pVoltageNoiseFloor else { return }
+        zeroCount += onlineCount
+        onlineCount = 0
+        sum = 0
+        minimum = nil
+        self.maximum = nil
     }
 
     public mutating func merge(_ other: VoltageSummary) {
@@ -142,6 +162,14 @@ public struct History: Codable, Sendable {
         var pts = minutes.filter { $0.t >= from && $0.t <= now }
         if let b = bucket, b.n > 0, b.point.t >= from, b.point.t <= now { pts.append(b.point) }
         return pts
+    }
+
+    /// Migrate residual readings already saved by older AC70P builds.
+    /// Idempotent; other models and missing telemetry are untouched.
+    public mutating func normalizeLegacyAC70PNoise() {
+        for i in raw.indices { raw[i].voltage?.normalizeLegacyAC70PNoise() }
+        for i in minutes.indices { minutes[i].voltage?.normalizeLegacyAC70PNoise() }
+        bucket?.voltage?.normalizeLegacyAC70PNoise()
     }
 
     /// Drops points that fell out of the kept windows (after loading from disk).

@@ -82,7 +82,11 @@ private struct MenuBarLabelContent: View, Equatable {
 
     private var graphic: some View {
         HStack(spacing: 3) {
-            if let symbol = presentation.symbol { Image(systemName: symbol) }
+            if let station = presentation.stationIcon {
+                StationStatusGlyph(state: station)
+            } else if let symbol = presentation.symbol {
+                Image(systemName: symbol)
+            }
             if layout == .stacked, presentation.percent != nil, presentation.power != nil {
                 VStack(spacing: -2) {
                     Text(presentation.percent ?? "")
@@ -125,6 +129,43 @@ private struct MenuBarLabelContent: View, Equatable {
     }
 }
 
+/// Bold portable power-station silhouette with four large charge segments.
+/// The charge level is the only dynamic detail inside the icon.
+private struct StationStatusGlyph: View {
+    let state: StationIconState
+
+    var body: some View {
+        Canvas { context, _ in
+            let ink = GraphicsContext.Shading.color(.primary)
+            let outline = StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
+            var handle = Path()
+            handle.move(to: CGPoint(x: 9, y: 5.8))
+            handle.addLine(to: CGPoint(x: 9, y: 3.2))
+            handle.addQuadCurve(to: CGPoint(x: 11, y: 1.6), control: CGPoint(x: 9, y: 1.6))
+            handle.addLine(to: CGPoint(x: 17, y: 1.6))
+            handle.addQuadCurve(to: CGPoint(x: 19, y: 3.2), control: CGPoint(x: 19, y: 1.6))
+            handle.addLine(to: CGPoint(x: 19, y: 5.8))
+            context.stroke(handle, with: ink, style: outline)
+            let body = Path(roundedRect: CGRect(x: 1.6, y: 5.8, width: 24.8, height: 12.4),
+                            cornerRadius: 2.8)
+            context.stroke(body, with: ink, style: outline)
+            if let bars = state.bars {
+                for i in 0..<bars {
+                    let bar = Path(roundedRect: CGRect(x: 4.4 + CGFloat(i) * 5.1,
+                                                        y: 8.5, width: 4, height: 7),
+                                   cornerRadius: 0.8)
+                    context.fill(bar, with: ink)
+                }
+            } else {
+                let dash = Path(roundedRect: CGRect(x: 11, y: 11.3, width: 6, height: 1.6),
+                                cornerRadius: 0.8)
+                context.fill(dash, with: ink)
+            }
+        }
+        .frame(width: 28, height: 20)
+    }
+}
+
 func menuHexColor(_ hex: String) -> Color {
     let value = UInt32(hex, radix: 16) ?? 0x33B873
     return Color(red: Double((value >> 16) & 255) / 255,
@@ -162,6 +203,11 @@ struct MenuView: View {
     var body: some View {
         MenuContent(state: currentState(), model: model)
             .equatable()
+            .background {
+                GeometryReader { geometry in
+                    PopoverWindowSizer(height: geometry.size.height, visible: visible)
+                }
+            }
             .windowVisible($visible)
             .onChange(of: visible, initial: true) { _, visible in
                 model.menuVisible = visible
@@ -213,19 +259,22 @@ private struct MenuContent: View, Equatable {
             PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
-            if state.reading?.acInputVoltage != nil || state.voltageChart.points.contains(where: { $0.voltage != nil }) {
-                Divider()
-                VoltageChartView(data: state.voltageChart,
-                                 range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
-                                 liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
-                                 maxGap: state.voltageGap,
-                                 lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
-            }
+            // Keep the chart mounted even without voltage telemetry. In
+            // particular, an outage or a range with no samples must not
+            // resize the MenuBarExtra window or hide access to older history.
+            Divider()
+            VoltageChartView(data: state.voltageChart,
+                             range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
+                             liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
+                             maxGap: state.voltageGap,
+                             lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
-            Divider()
-            outputs
+            if let reading = state.reading, !reading.canSwitch.isEmpty {
+                Divider()
+                outputs
+            }
             Divider()
             HStack(spacing: 14) {
                 Button {
@@ -249,6 +298,8 @@ private struct MenuContent: View, Equatable {
         }
         .padding(14)
         .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+
     }
 
     private var header: some View {
@@ -286,7 +337,7 @@ private struct MenuContent: View, Equatable {
     private var outputs: some View {
         VStack(spacing: 8) {
             ForEach([Output.ac, .dc], id: \.self) { output in
-                if state.reading?.canSwitch.contains(output) ?? true {
+                if state.reading?.canSwitch.contains(output) == true {
                     // Label on the left, switch on the right edge, like the rows above.
                     HStack {
                         Text(output == .ac ? "AC output" : "DC / USB output")

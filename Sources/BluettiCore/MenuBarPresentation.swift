@@ -61,7 +61,21 @@ public enum MenuBatteryActivity: Equatable, Sendable {
     }
 }
 
+/// Compact visual state for the power-station glyph. Quantize the charge
+/// into four bars so the icon does not redraw for every fractional change.
+public struct StationIconState: Equatable, Sendable {
+    public let bars: Int?
+    public init(soc: Double?) {
+        if let soc, soc.isFinite {
+            bars = soc <= 0 ? 0 : min(4, Int(ceil(min(soc, 100) / 25)))
+        } else {
+            bars = nil
+        }
+    }
+}
+
 public struct MenuBarPresentation: Equatable, Sendable {
+    public let stationIcon: StationIconState?
     public let symbol: String?
     public let text: String
     public let percent: String?
@@ -77,6 +91,7 @@ public struct MenuBarPresentation: Equatable, Sendable {
                 lowVoltage: Double, highVoltage: Double, showETA: Bool,
                 marker: MenuPowerMarker = .none) {
         guard connected, let r = reading else {
+            stationIcon = nil
             symbol = "exclamationmark.circle"
             text = "—"
             percent = nil
@@ -136,28 +151,18 @@ public struct MenuBarPresentation: Equatable, Sendable {
         }
         if showETA, let eta = r.eta {
             switch eta {
-            case .toFull(let m), .toEmpty(let m): extras.append("~" + formatMinutes(m))
+            case .toFull(let m), .toEmpty(let m): extras.append(formatMinutes(m))
             case .charged: break
             }
         }
         extra = extras.isEmpty ? nil : extras.joined(separator: " · ")
         let parts = [percent, power, extra].compactMap { $0 }
 
-        var icon: String?
-        if batteryIcon == .always || (batteryIcon == .active && activity != .idle) {
-            if activity == .charging {
-                icon = "battery.100percent.bolt"
-            } else {
-                switch r.soc ?? 0 {
-                case 88...: icon = "battery.100percent"
-                case 63..<88: icon = "battery.75percent"
-                case 38..<63: icon = "battery.50percent"
-                case 13..<38: icon = "battery.25percent"
-                default: icon = "battery.0percent"
-                }
-            }
-        }
-        symbol = icon ?? (parts.isEmpty && !voltageWarning ? "bolt.batteryblock" : nil)
+        let showIcon = batteryIcon == .always || (batteryIcon == .active && activity != .idle)
+        stationIcon = (showIcon || (parts.isEmpty && !voltageWarning))
+            ? StationIconState(soc: r.soc)
+            : nil
+        symbol = nil
         text = parts.joined(separator: " · ")
     }
 
