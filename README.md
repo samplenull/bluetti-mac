@@ -88,7 +88,7 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 
 ## Telegram notifications
 
-Create a dedicated bot with [BotFather](https://t.me/BotFather), open its chat and press Start. In Settings → Notifications, enter the token, send the displayed pairing code to the bot, and select Detect Chat. Send Test sends the current station status. Enable notifications and Save to store the token in Keychain. Chat ID can also be entered manually.
+Create a dedicated bot with [BotFather](https://t.me/BotFather), open its chat and press Start. In Settings → Notifications, enter the token and select Check Bot to verify its username. Send any message to that bot, select Detect Chat, and explicitly choose your private chat. Send Test sends the current station status. Enable notifications and Save to store the token in Keychain. Chat ID can also be entered manually.
 
 The detector uses normalized AC input voltage, not input watts. It confirms changes over 15 seconds by default (at least two readings), establishes the initial state silently, and never interprets missing BLE data as an outage. State and up to 100 queued events persist locally. Messages include the observed event time; duration is omitted or marked unknown after monitoring gaps. Network and rate-limit errors are retried; permanent API errors require correction and Retry. Telegram cannot guarantee exactly-once delivery after an ambiguous network failure. The Mac and internet connection must be available for immediate delivery. AC input loss can also mean an upstream relay disconnected the station, rather than a utility outage.
 

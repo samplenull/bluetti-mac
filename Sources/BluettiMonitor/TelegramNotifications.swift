@@ -70,8 +70,12 @@ final class TelegramNotifications: ObservableObject {
         return saved
     }
 
-    func detectChat(draftToken: String, code: String) async throws -> String {
-        try await TelegramAPI.detectChat(token: token(draftToken), code: code)
+    func bot(draftToken: String) async throws -> TelegramBot {
+        try await TelegramAPI.bot(token: token(draftToken))
+    }
+
+    func privateChats(draftToken: String) async throws -> [TelegramPrivateChat] {
+        try await TelegramAPI.privateChats(token: token(draftToken))
     }
 
     func test(draftToken: String, chatID: String, reading: Reading?, stale: Bool) async throws {

@@ -4,7 +4,7 @@ import Security
 enum TelegramFailure: LocalizedError {
     case invalidToken, missingToken, invalidChat, keychain(OSStatus)
     case network, rejected(Int, retryAfter: Int?), malformed
-    case noMatchingChat, ambiguousChat, deliveryInProgress
+    case deliveryInProgress
 
     var errorDescription: String? {
         switch self {
@@ -22,9 +22,7 @@ enum TelegramFailure: LocalizedError {
             default: return "Telegram request failed (\(code))."
             }
         case .malformed: return "Unexpected response from Telegram."
-        case .noMatchingChat: return "No matching private chat. Send the pairing code to your bot and try again."
         case .deliveryInProgress: return "A notification is being delivered. Try again shortly."
-        case .ambiguousChat: return "Multiple matching chats. Enter your Chat ID manually."
         }
     }
 
@@ -92,6 +90,24 @@ private final class TelegramSessionDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct TelegramBot: Decodable {
+    let username: String
+}
+
+struct TelegramPrivateChat: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let type: String
+    let first_name: String?
+    let last_name: String?
+    let username: String?
+
+    var label: String {
+        let name = [first_name, last_name].compactMap { $0 }.joined(separator: " ")
+        let account = username.map { "@\($0)" } ?? ""
+        return [name, account, String(id)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
 enum TelegramAPI {
     private struct Envelope<T: Decodable>: Decodable {
         let ok: Bool
@@ -101,12 +117,7 @@ enum TelegramAPI {
     }
     private struct Parameters: Decodable { let retry_after: Int? }
     private struct Message: Decodable {
-        let chat: Chat
-        let text: String?
-    }
-    private struct Chat: Decodable {
-        let id: Int64
-        let type: String
+        let chat: TelegramPrivateChat
     }
     private struct Update: Decodable { let message: Message? }
 
@@ -165,18 +176,21 @@ enum TelegramAPI {
                                            payload: ["chat_id": chat, "text": text])
     }
 
-    /// Only match a freshly generated pairing code in a private chat.
-    /// No webhook or background long-polling is needed.
-    static func detectChat(token: String, code: String) async throws -> String {
+    static func bot(token: String) async throws -> TelegramBot {
+        try await request("getMe", token: token, payload: [:])
+    }
+
+    /// Read pending updates without acknowledging them. Selection is explicit;
+    /// do not automatically bind to whichever person messaged the bot last.
+    static func privateChats(token: String) async throws -> [TelegramPrivateChat] {
         let updates: [Update] = try await request("getUpdates", token: token,
-                                                 payload: ["timeout": 0, "limit": 100])
-        let ids = Set(updates.compactMap { update -> Int64? in
-            guard let m = update.message, m.chat.type == "private",
-                  m.text?.trimmingCharacters(in: .whitespacesAndNewlines) == code else { return nil }
-            return m.chat.id
-        })
-        guard !ids.isEmpty else { throw TelegramFailure.noMatchingChat }
-        guard ids.count == 1, let id = ids.first else { throw TelegramFailure.ambiguousChat }
-        return String(id)
+            payload: ["timeout": 0, "limit": 100, "allowed_updates": ["message"]])
+        var chats: [Int64: TelegramPrivateChat] = [:]
+        for update in updates {
+            if let chat = update.message?.chat, chat.type == "private" {
+                chats[chat.id] = chat
+            }
+        }
+        return chats.values.sorted { $0.id < $1.id }
     }
 }

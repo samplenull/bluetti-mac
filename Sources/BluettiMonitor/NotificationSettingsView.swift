@@ -6,7 +6,10 @@ struct NotificationSettingsView: View {
     @ObservedObject var service: TelegramNotifications
     @State private var config = TelegramConfig()
     @State private var token = ""
-    @State private var pairingCode = "Bluetti-" + UUID().uuidString.lowercased()
+    @State private var botUsername = ""
+    @State private var chats: [TelegramPrivateChat] = []
+    @State private var connectionResult = ""
+    @State private var connectionFailed = false
     @State private var working = false
     @State private var result = ""
     @State private var failed = false
@@ -16,26 +19,42 @@ struct NotificationSettingsView: View {
         Section {
             Toggle("Telegram notifications", isOn: $config.enabled)
             SecureField("Bot token", text: $token, prompt: Text("Enter or keep saved token"))
-            TextField("Chat ID", text: $config.chatID)
-            Text("Open your bot, press Start, then send this pairing code.")
-                .font(.caption).foregroundStyle(.secondary)
+                .onChange(of: token) { _, _ in
+                    botUsername = ""
+                    chats = []
+                    connectionResult = ""
+                }
             HStack {
-                Text(pairingCode).font(.caption.monospaced()).textSelection(.enabled)
-                Spacer()
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(pairingCode, forType: .string)
+                Button("Check Bot") {
+                    connect {
+                        let bot = try await service.bot(draftToken: token)
+                        botUsername = bot.username
+                        return "Bot verified. Send it any message, then Detect Chat."
+                    }
+                }
+                if !botUsername.isEmpty,
+                   let url = URL(string: "https://t.me/\(botUsername)") {
+                    Link("@\(botUsername)", destination: url)
                 }
             }
+            Text("Open your bot, press Start and send any message. Then detect your private chat.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Detect Chat") {
-                    run {
-                        config.chatID = try await service.detectChat(draftToken: token, code: pairingCode)
-                        return "Chat detected. Test and save your settings."
+                    connect {
+                        let bot = try await service.bot(draftToken: token)
+                        botUsername = bot.username
+                        chats = []
+                        chats = try await service.privateChats(draftToken: token)
+                        if chats.isEmpty {
+                            connectionFailed = true
+                            return "No private chats in pending updates. Send a new message to @\(bot.username) and try again."
+                        }
+                        return "Select your chat below, then Send Test."
                     }
                 }
                 Button("Send Test") {
-                    run {
+                    connect {
                         try await service.test(draftToken: token, chatID: config.chatID,
                                                reading: model.reading, stale: model.isStale)
                         return "Status notification sent."
@@ -43,6 +62,27 @@ struct NotificationSettingsView: View {
                 }
                 .disabled(config.chatID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            if !chats.isEmpty {
+                ForEach(chats) { chat in
+                    HStack {
+                        Text(chat.label).font(.caption)
+                        Spacer()
+                        Button(config.chatID == String(chat.id) ? "Selected" : "Use") {
+                            config.chatID = String(chat.id)
+                            connectionFailed = false
+                            connectionResult = "Chat selected. Send Test, then Save."
+                        }
+                        .disabled(config.chatID == String(chat.id))
+                    }
+                }
+            }
+            TextField("Chat ID", text: $config.chatID)
+            if !connectionResult.isEmpty {
+                Text(connectionResult).font(.caption)
+                    .foregroundStyle(connectionFailed ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if working { ProgressView().controlSize(.small) }
         } header: {
             Text("Telegram")
         } footer: {
@@ -98,6 +138,10 @@ struct NotificationSettingsView: View {
                     try service.removeCredentials()
                     config = service.config
                     token = ""
+                    botUsername = ""
+                    chats = []
+                    connectionResult = ""
+                    connectionFailed = false
                     failed = false
                     result = "Credentials removed."
                 } catch { show(error) }
@@ -111,16 +155,19 @@ struct NotificationSettingsView: View {
         result = (error as? TelegramFailure)?.errorDescription ?? "Telegram operation failed."
     }
 
-    private func run(_ action: @escaping @MainActor () async throws -> String) {
+    private func connect(_ action: @escaping @MainActor () async throws -> String) {
         guard !working else { return }
         working = true
-        result = ""
+        connectionResult = ""
+        connectionFailed = false
         Task { @MainActor in
             defer { working = false }
             do {
-                result = try await action()
-                failed = false
-            } catch { show(error) }
+                connectionResult = try await action()
+            } catch {
+                connectionFailed = true
+                connectionResult = (error as? TelegramFailure)?.errorDescription ?? "Telegram operation failed."
+            }
         }
     }
 }
