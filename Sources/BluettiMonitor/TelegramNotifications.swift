@@ -5,6 +5,7 @@ import Foundation
 struct TelegramConfig: Codable, Equatable {
     var enabled = false
     var chatID = ""
+    var botUsername: String? = nil
     var notifyLost = true
     var notifyRestored = true
     var confirmation: Double = 15
@@ -70,6 +71,14 @@ final class TelegramNotifications: ObservableObject {
         try TelegramAPI.validate(token: saved)
         cachedToken = saved
         return saved
+    }
+
+    func hasSavedToken() -> Bool { (try? token()) != nil }
+
+    func rememberBotUsername(_ username: String) {
+        guard store.config.botUsername != username else { return }
+        store.config.botUsername = username
+        persist()
     }
 
     func bot(draftToken: String) async throws -> TelegramBot {

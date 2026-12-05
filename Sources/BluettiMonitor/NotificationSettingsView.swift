@@ -1,37 +1,89 @@
-import AppKit
 import SwiftUI
 
 struct NotificationSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var service: TelegramNotifications
+
+    private enum EditMode { case bot, chat }
+    @State private var editing: EditMode?
     @State private var config = TelegramConfig()
+    @State private var savedToken = false
+    @State private var initialized = false
     @State private var token = ""
-    @State private var botUsername = ""
+    @State private var checkedToken: String?
+    @State private var testedDestination: String?
     @State private var chats: [TelegramPrivateChat] = []
-    @State private var connectionResult = ""
-    @State private var connectionFailed = false
     @State private var working = false
     @State private var result = ""
     @State private var failed = false
     @State private var confirmRemove = false
-    @State private var showSetupGuide = false
+    @State private var showGuide = false
+
+    private var hasConnection: Bool { savedToken && !service.config.chatID.isEmpty }
+    private var draft: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var destination: String { draft + "|" + config.chatID.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var verified: Bool { editing != .bot || (!draft.isEmpty && checkedToken == draft) }
+    private var canSaveConnection: Bool {
+        verified && !config.chatID.isEmpty && testedDestination == destination
+    }
 
     var body: some View {
+        Section("Telegram") {
+            Toggle("Telegram notifications", isOn: $config.enabled)
+                .disabled(!hasConnection || editing != nil)
+            LabeledContent("Bot") {
+                if let name = service.config.botUsername, let url = URL(string: "https://t.me/\(name)") {
+                    Link("@\(name)", destination: url)
+                } else {
+                    Text(savedToken ? "Saved bot" : "Not connected").foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("Token", value: savedToken ? "Saved in Keychain" : "Not saved")
+            LabeledContent("Chat ID", value: service.config.chatID.isEmpty ? "Not selected" : service.config.chatID)
+            if let editing {
+                editor(editing)
+            } else {
+                HStack {
+                    Button(hasConnection ? "Change Bot" : "Set Up Bot") { begin(.bot) }
+                    Button("Change Chat") { begin(.chat) }.disabled(!savedToken)
+                    Spacer()
+                    Button("Send Test") { sendTest() }.disabled(!hasConnection)
+                }
+                if savedToken && service.config.botUsername == nil {
+                    Button("Check Saved Bot") { verifySavedBot() }
+                }
+            }
+            if !result.isEmpty {
+                Text(result).font(.caption)
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if working { ProgressView().controlSize(.small) }
+        }
+        .disabled(working)
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            config = service.config
+            savedToken = service.hasSavedToken()
+            showGuide = !hasConnection
+            if !hasConnection { begin(savedToken ? .chat : .bot) }
+            else if config.botUsername == nil { verifySavedBot() }
+        }
+
         Section {
-            DisclosureGroup("How to set up Telegram", isExpanded: $showSetupGuide) {
+            DisclosureGroup("How to set up Telegram", isExpanded: $showGuide) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("1. Create a bot").font(.callout.weight(.semibold))
                         Link("Open @BotFather in Telegram", destination: URL(string: "https://t.me/BotFather")!)
                         Text("Send /newbot, choose a name and a unique username ending in bot, then copy the API token.")
                     }
-                    setupStep("2. Connect your bot",
-                              "Paste the token below and click Check Bot. Open the displayed bot link.")
-                    setupStep("3. Find your chat",
-                              "Press Start in the bot's private chat, send any message, then click Detect Chat here. Select your own chat with Use.")
-                    setupStep("4. Test and enable",
-                              "Click Send Test and check that the message arrives. Turn on Telegram notifications, choose the events you want, then click Save in Delivery below.")
-                    Text("Keep your token private. The Mac must be running, connected to the station and online for immediate notifications. No separate server is required.")
+                    step("2. Connect your bot", "Choose Set Up Bot or Change Bot, paste the token and click Check Bot. Open the bot link.")
+                    step("3. Find your chat", "Press Start, send any message to the bot, click Detect Chat and select your own chat with Use.")
+                    step("4. Test and enable", "Click Send Test. When the message arrives, click Save Connection. Enable notifications, choose your events and click Save Settings.")
+                    step("Change a destination", "Change Bot replaces the token; Change Chat keeps your bot. Test and save the new destination. Cancel keeps the existing connection.")
+                    Text("Keep your token private. The Mac must be running, connected to the station and online for immediate delivery. No separate server is required.")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)
@@ -40,81 +92,6 @@ struct NotificationSettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        Section {
-            Toggle("Telegram notifications", isOn: $config.enabled)
-            SecureField("Bot token", text: $token, prompt: Text("Enter or keep saved token"))
-                .onChange(of: token) { _, _ in
-                    botUsername = ""
-                    chats = []
-                    connectionResult = ""
-                }
-            HStack {
-                Button("Check Bot") {
-                    connect {
-                        let bot = try await service.bot(draftToken: token)
-                        botUsername = bot.username
-                        return "Bot verified. Send it any message, then Detect Chat."
-                    }
-                }
-                if !botUsername.isEmpty,
-                   let url = URL(string: "https://t.me/\(botUsername)") {
-                    Link("@\(botUsername)", destination: url)
-                }
-            }
-            if config.chatID.isEmpty {
-                Text("Send any message to your bot before detecting your chat.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            HStack {
-                Button("Detect Chat") {
-                    connect {
-                        let bot = try await service.bot(draftToken: token)
-                        botUsername = bot.username
-                        chats = []
-                        chats = try await service.privateChats(draftToken: token)
-                        if chats.isEmpty {
-                            connectionFailed = true
-                            return "No private chats in pending updates. Send a new message to @\(bot.username) and try again."
-                        }
-                        return "Select your chat below, then Send Test."
-                    }
-                }
-                Button("Send Test") {
-                    connect {
-                        try await service.test(draftToken: token, chatID: config.chatID,
-                                               reading: model.reading, stale: model.isStale)
-                        return "Status notification sent."
-                    }
-                }
-                .disabled(config.chatID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            if !chats.isEmpty {
-                ForEach(chats) { chat in
-                    HStack {
-                        Text(chat.label).font(.caption)
-                        Spacer()
-                        Button(config.chatID == String(chat.id) ? "Selected" : "Use") {
-                            config.chatID = String(chat.id)
-                            connectionFailed = false
-                            connectionResult = "Chat selected. Send Test, then Save."
-                        }
-                        .disabled(config.chatID == String(chat.id))
-                    }
-                }
-            }
-            TextField("Chat ID", text: $config.chatID)
-            if !connectionResult.isEmpty {
-                Text(connectionResult).font(.caption)
-                    .foregroundStyle(connectionFailed ? Color.red : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if working { ProgressView().controlSize(.small) }
-        } header: {
-            Text("Telegram")
-        } footer: {
-            Text("The token is stored in macOS Keychain after saving. Use a dedicated bot.")
-        }
-        .disabled(working)
 
         Section {
             Toggle("AC input lost", isOn: $config.notifyLost)
@@ -125,9 +102,9 @@ struct NotificationSettingsView: View {
         } header: {
             Text("Events")
         } footer: {
-            Text("Requires valid voltage readings. No events are inferred from BLE errors. The first confirmed state is silent.")
+            Text("Requires valid voltage readings. Missing BLE data is not an outage. The first confirmed state is silent.")
         }
-        .disabled(working)
+        .disabled(working || editing != nil)
 
         Section("Delivery") {
             LabeledContent("Pending", value: String(service.pendingCount))
@@ -135,77 +112,173 @@ struct NotificationSettingsView: View {
             if !service.status.isEmpty {
                 Text(service.status).font(.caption).foregroundStyle(service.blocked ? Color.red : Color.secondary)
             }
-            if !result.isEmpty {
-                Text(result).font(.caption).foregroundStyle(failed ? Color.red : Color.secondary)
-            }
             HStack {
-                Button("Save") {
-                    do {
-                        try service.configure(config, draftToken: token)
-                        config = service.config
-                        token = ""
-                        failed = false
-                        result = "Settings saved."
-                        if !config.chatID.isEmpty { showSetupGuide = false }
-                    } catch { show(error) }
-                }
-                .disabled(working || service.sending)
+                Button("Save Settings") { save() }
+                    .disabled(working || service.sending || editing != nil || (config.enabled && !hasConnection))
                 Button("Retry") { service.retry() }
                     .disabled(service.sending || service.pendingCount == 0 || working)
                 Spacer()
                 Button("Remove credentials", role: .destructive) { confirmRemove = true }
-                    .disabled(service.sending || working)
+                    .disabled(service.sending || working || (!savedToken && service.config.chatID.isEmpty))
             }
-            if working || service.sending { ProgressView().controlSize(.small) }
+            if service.sending { ProgressView().controlSize(.small) }
         }
-        .confirmationDialog("Remove Telegram credentials and queued notifications?",
-                            isPresented: $confirmRemove) {
+        .confirmationDialog("Remove Telegram credentials and queued notifications?", isPresented: $confirmRemove) {
             Button("Remove", role: .destructive) {
                 do {
                     try service.removeCredentials()
-                    config = service.config
-                    token = ""
-                    botUsername = ""
-                    chats = []
-                    connectionResult = ""
-                    connectionFailed = false
-                    failed = false
+                    savedToken = false
+                    begin(.bot)
+                    showGuide = true
                     result = "Credentials removed."
-                    showSetupGuide = true
-                } catch { show(error) }
+                } catch { report(error) }
             }
-        }
-        .onAppear {
-            config = service.config
-            showSetupGuide = config.chatID.isEmpty
         }
     }
 
-    private func setupStep(_ title: String, _ description: String) -> some View {
+    @ViewBuilder
+    private func editor(_ mode: EditMode) -> some View {
+        Text(mode == .bot ? "New bot connection" : "New recipient").font(.callout.weight(.semibold))
+        if mode == .bot {
+            SecureField("New bot token", text: $token, prompt: Text("Paste API token"))
+                .onChange(of: token) { _, _ in
+                    guard editing == .bot else { return }
+                    checkedToken = nil
+                    testedDestination = nil
+                    config.botUsername = nil
+                    config.chatID = ""
+                    chats = []
+                    result = ""
+                }
+            Button("Check Bot") {
+                run {
+                    let bot = try await service.bot(draftToken: draft)
+                    checkedToken = draft
+                    config.botUsername = bot.username
+                    return "Bot verified. Send it any message, then Detect Chat."
+                }
+            }
+            .disabled(draft.isEmpty)
+        }
+        if let name = config.botUsername, let url = URL(string: "https://t.me/\(name)") {
+            Link("Open @\(name)", destination: url)
+        }
+        Text("Send a message to the bot before detecting your chat.")
+            .font(.caption).foregroundStyle(.secondary)
+        Button("Detect Chat") {
+            run {
+                let bot = try await service.bot(draftToken: draft)
+                config.botUsername = bot.username
+                chats = try await service.privateChats(draftToken: draft)
+                if chats.isEmpty {
+                    failed = true
+                    return "No private chats found. Send a new message to @\(bot.username) and try again."
+                }
+                return "Select your own chat, then Send Test."
+            }
+        }
+        .disabled(!verified)
+        ForEach(chats) { chat in
+            HStack {
+                Text(chat.label).font(.caption)
+                Spacer()
+                Button(config.chatID == String(chat.id) ? "Selected" : "Use") {
+                    config.chatID = String(chat.id)
+                    testedDestination = nil
+                    failed = false
+                    result = "Chat selected. Send Test, then Save Connection."
+                }
+                .disabled(config.chatID == String(chat.id))
+            }
+        }
+        TextField("New Chat ID", text: $config.chatID)
+        HStack {
+            Button("Send Test") { sendTest() }.disabled(!verified || config.chatID.isEmpty)
+            Button("Save Connection") { save() }.disabled(!canSaveConnection || service.sending)
+            Spacer()
+            Button("Cancel") { cancel() }
+        }
+        Text("The existing destination remains active until saved. Changing it clears old queued messages and establishes a new baseline.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func begin(_ mode: EditMode) {
+        config = service.config
+        editing = mode
+        token = ""
+        config.chatID = ""
+        if mode == .bot { config.botUsername = nil }
+        checkedToken = nil
+        testedDestination = nil
+        chats = []
+        result = ""
+        failed = false
+    }
+
+    private func cancel() {
+        editing = nil
+        config = service.config
+        token = ""
+        checkedToken = nil
+        testedDestination = nil
+        chats = []
+        result = ""
+        failed = false
+    }
+
+    private func verifySavedBot() {
+        run {
+            let bot = try await service.bot(draftToken: "")
+            service.rememberBotUsername(bot.username)
+            config.botUsername = bot.username
+            return "Saved bot verified."
+        }
+    }
+
+    private func sendTest() {
+        run {
+            testedDestination = nil
+            let key = destination
+            try await service.test(draftToken: draft, chatID: config.chatID,
+                                   reading: model.reading, stale: model.isStale)
+            testedDestination = key
+            return editing == nil ? "Status notification sent." : "Status sent. Save Connection to apply."
+        }
+    }
+
+    private func save() {
+        guard editing == nil || canSaveConnection else { return }
+        do {
+            try service.configure(config, draftToken: draft)
+            savedToken = service.hasSavedToken()
+            cancel()
+            showGuide = !hasConnection
+            result = config.enabled ? "Settings saved. Notifications enabled." :
+                "Settings saved. Enable notifications and save settings to receive events."
+        } catch { report(error) }
+    }
+
+    private func step(_ title: String, _ description: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout.weight(.semibold))
             Text(description)
         }
     }
 
-    private func show(_ error: Error) {
+    private func report(_ error: Error) {
         failed = true
         result = (error as? TelegramFailure)?.errorDescription ?? "Telegram operation failed."
     }
 
-    private func connect(_ action: @escaping @MainActor () async throws -> String) {
+    private func run(_ action: @escaping @MainActor () async throws -> String) {
         guard !working else { return }
         working = true
-        connectionResult = ""
-        connectionFailed = false
+        result = ""
+        failed = false
         Task { @MainActor in
             defer { working = false }
-            do {
-                connectionResult = try await action()
-            } catch {
-                connectionFailed = true
-                connectionResult = (error as? TelegramFailure)?.errorDescription ?? "Telegram operation failed."
-            }
+            do { result = try await action() }
+            catch { report(error) }
         }
     }
 }

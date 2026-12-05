@@ -4,11 +4,11 @@ A lightweight macOS menu bar monitor for BLUETTI portable power stations, with l
 
 This is an independent personal fork of [boglab33/bluetti-mac](https://github.com/boglab33/bluetti-mac), originally developed as the macOS companion to [bluetti-gnome](https://github.com/boglab33/bluetti-gnome). It builds on the original project's local Bluetooth monitoring and extends it for everyday power and grid-voltage monitoring.
 
-**Version 1.1.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
+**Version 1.2.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
 
-**[Download latest release](https://github.com/samplenull/bluetti-mac/releases/latest)** · [Download v1.1.0 ZIP](https://github.com/samplenull/bluetti-mac/releases/download/v1.1.0/BluettiMonitor-1.1.0.zip) · Universal build (Apple silicon / Intel)
+**[Download latest release](https://github.com/samplenull/bluetti-mac/releases/latest)** · Universal build (Apple silicon / Intel)
 
-[Features](#features) · [Screenshots](#screenshots) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
+[Features](#features) · [Screenshots](#screenshots) · [Telegram notifications](#telegram-notifications) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
 
 <p align="center">
   <img src="docs/screenshots/fork/dashboard.webp" width="900" alt="Bluetti Dashboard showing battery charge, power input and output, and AC input voltage history">
@@ -16,14 +16,13 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 
 ## Features
 
-- **Compact menu bar indicator:** battery percentage and power in two lines or a single line, with configurable font sizes, input/output colors, optional battery icon and direction markers.
+- **Compact menu bar indicator:** battery percentage and power in two lines or a single line, with configurable font sizes, input/output colors, a four-segment station icon, optional time estimate and direction markers.
 - **Live power flow:** battery charge, grid and solar/DC input, AC and DC/USB output, and estimated charging or runtime when available.
 - **AC input voltage:** real voltage readings from the AC70P, with configurable warning limits and a red lightning indicator in the menu bar when nonzero voltage falls outside them.
 - **Independent charts:** power/battery and voltage histories, each with its own range selector, hover details and larger views in the dashboard.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** read-only telemetry for supported encrypted stations, including the AC70P tested with this fork. Output switching remains available where supported on unencrypted devices.
-
 - **Optional Telegram notifications:** confirmed AC input loss/restoration, current-status test messages, Keychain token storage and queued delivery after connection failures.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
@@ -91,9 +90,11 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 Settings → Notifications includes a step-by-step setup guide. Telegram notifications are optional and require your own bot; no separate server is needed.
 
 1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, choose a display name and a unique username ending in `bot`, and copy the API token.
-2. Paste the token in Settings → Notifications and click **Check Bot**. Open the displayed bot link.
+2. In Settings → Notifications, choose **Set Up Bot**, paste the token and click **Check Bot**. Open the displayed bot link.
 3. Press **Start** in the bot's private chat and send any message. Back in the app, click **Detect Chat** and select your own chat with **Use**. Chat ID can also be entered manually.
-4. Click **Send Test** to receive the current station status. Enable Telegram notifications, select your events, and click **Save** in the Delivery section.
+4. Click **Send Test** to receive the current station status, then **Save Connection**. Enable Telegram notifications, select your events and click **Save Settings**.
+
+The Telegram section shows the saved bot, Keychain status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old queue and resets the baseline. **Remove credentials** disables the integration and removes its token and queue.
 
 Keep the bot token private. It is stored in macOS Keychain after saving.
 
@@ -121,7 +122,7 @@ swift test
 open "build/Bluetti Monitor.app"
 ```
 
-The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.1.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.2.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
 
 On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
@@ -153,7 +154,7 @@ History is stored in `~/Library/Application Support/BluettiMonitorPersonal/histo
 | `Tests/BluettiCoreTests` | Protocol, encryption, history and indicator logic tests |
 | `scripts/build-app.sh` | Build, app bundle and archive |
 
-See the [original development notes](docs/DEVELOPMENT.md) for inherited protocol details and architecture. Some of their status and release information predates the changes in this fork.
+See [current fork notes](docs/FORK.md) and the [original development notes](docs/DEVELOPMENT.md) for inherited protocol details and architecture. Some of their status and release information predates the changes in this fork.
 
 ## Credits
 

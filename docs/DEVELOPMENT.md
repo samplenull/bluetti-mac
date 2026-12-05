@@ -6,6 +6,8 @@ fixed, where the macOS code is most likely to need fixes, and how to test and re
 
 Read this together with the [README](../README.md).
 
+> These are historical upstream notes. See [current fork notes (1.2.0)](FORK.md) for changes, notification architecture and release verification.
+
 ## 1. Status
 
 | Part | State |
