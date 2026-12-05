@@ -82,7 +82,11 @@ private struct MenuBarLabelContent: View, Equatable {
 
     private var graphic: some View {
         HStack(spacing: 3) {
-            if let symbol = presentation.symbol { Image(systemName: symbol) }
+            if let station = presentation.stationIcon {
+                StationStatusGlyph(state: station)
+            } else if let symbol = presentation.symbol {
+                Image(systemName: symbol)
+            }
             if layout == .stacked, presentation.percent != nil, presentation.power != nil {
                 VStack(spacing: -2) {
                     Text(presentation.percent ?? "")
@@ -122,6 +126,52 @@ private struct MenuBarLabelContent: View, Equatable {
         .font(.system(size: topSize, weight: .medium))
         .monospacedDigit()
         .fixedSize(horizontal: true, vertical: true)
+    }
+}
+
+/// A small monochrome portable power station, rather than a Mac battery.
+/// The handle and case identify the device; the display shows charge bars,
+/// and the right-hand port becomes a lightning bolt while charging.
+private struct StationStatusGlyph: View {
+    let state: StationIconState
+
+    var body: some View {
+        Canvas { context, size in
+            let ink = GraphicsContext.Shading.color(.primary)
+            let outline = StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
+            let handle = Path(roundedRect: CGRect(x: 7, y: 1, width: 8, height: 5),
+                              cornerRadius: 1.5)
+            context.stroke(handle, with: ink, style: outline)
+            let body = Path(roundedRect: CGRect(x: 1, y: 5, width: 20, height: 11),
+                            cornerRadius: 2.5)
+            context.stroke(body, with: ink, style: outline)
+            let display = Path(roundedRect: CGRect(x: 3.7, y: 7.5, width: 10, height: 6),
+                               cornerRadius: 1)
+            context.stroke(display, with: ink, lineWidth: 0.8)
+            if let bars = state.bars {
+                for i in 0..<bars {
+                    let bar = Path(CGRect(x: 5 + CGFloat(i) * 2, y: 9, width: 1.25, height: 3))
+                    context.fill(bar, with: ink)
+                }
+            } else {
+                context.fill(Path(CGRect(x: 7.5, y: 10, width: 2.5, height: 1)), with: ink)
+            }
+            if state.charging {
+                var bolt = Path()
+                bolt.move(to: CGPoint(x: 18.4, y: 7.1))
+                bolt.addLine(to: CGPoint(x: 15.2, y: 11))
+                bolt.addLine(to: CGPoint(x: 17, y: 11))
+                bolt.addLine(to: CGPoint(x: 16.3, y: 14))
+                bolt.addLine(to: CGPoint(x: 19.4, y: 9.8))
+                bolt.addLine(to: CGPoint(x: 17.6, y: 9.8))
+                bolt.closeSubpath()
+                context.fill(bolt, with: ink)
+            } else {
+                context.fill(Path(ellipseIn: CGRect(x: 15.8, y: 9, width: 1.4, height: 1.4)), with: ink)
+                context.fill(Path(ellipseIn: CGRect(x: 18, y: 9, width: 1.4, height: 1.4)), with: ink)
+            }
+        }
+        .frame(width: 22, height: 17)
     }
 }
 

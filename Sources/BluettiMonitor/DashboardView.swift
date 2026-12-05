@@ -22,6 +22,7 @@ struct DashboardView: View {
                 }
                 HStack(spacing: 12) {
                     metric("Battery", model.reading?.soc.map { "\(Int($0.rounded()))%" } ?? "—", "battery.75percent")
+                    metric(etaTitle, etaValue, "clock")
                     metric("Input", formatPower(model.reading.map(\.totalIn)), "arrow.down.circle")
                     metric("Output", formatPower(model.reading.map(\.totalOut)), "arrow.up.circle")
                     metric("AC Voltage", model.reading?.acInputVoltage.map { String(format: "%.1f V", $0) } ?? "—", "bolt",
@@ -51,10 +52,31 @@ struct DashboardView: View {
         .onDisappear { model.dashboardVisible = false }
     }
 
+    private var currentETA: Eta? {
+        model.isStale ? nil : model.reading?.eta
+    }
+
+    private var etaTitle: String {
+        switch currentETA {
+        case .toFull: return "To full"
+        case .toEmpty: return "Time left"
+        default: return "Est. time"
+        }
+    }
+
+    private var etaValue: String {
+        switch currentETA {
+        case .toFull(let minutes), .toEmpty(let minutes): return formatMinutes(minutes)
+        case .charged: return "Full"
+        case nil: return "—"
+        }
+    }
+
     private func metric(_ title: String, _ value: String, _ icon: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon)
                 .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.75)
             Text(value).font(.title2.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1).minimumScaleFactor(0.7)

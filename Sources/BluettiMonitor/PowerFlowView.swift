@@ -71,8 +71,16 @@ struct PowerFlowView: View {
 
     private var accessibilityText: String {
         guard let r = reading else { return "No data" }
-        return "Battery \(Int(r.soc ?? 0)) percent. Solar \(formatPower(r.dcIn)), grid \(formatPower(r.acIn)), "
+        var text = "Battery \(Int(r.soc ?? 0)) percent. Solar \(formatPower(r.dcIn)), grid \(formatPower(r.acIn)), "
             + "DC output \(formatPower(r.dcOut)), AC output \(formatPower(r.acOut))."
+        if !stale, let eta = r.eta {
+            switch eta {
+            case .toFull(let minutes): text += " Estimated \(formatMinutes(minutes)) to full."
+            case .toEmpty(let minutes): text += " Estimated \(formatMinutes(minutes)) remaining."
+            case .charged: text += " Fully charged."
+            }
+        }
+        return text
     }
 
     private struct Node {
