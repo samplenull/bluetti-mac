@@ -323,6 +323,9 @@ final class AppModel: ObservableObject {
         guard let data = try? Data(contentsOf: historyURL),
               var loaded = try? JSONDecoder().decode(History.self, from: data) else { return }
         loaded.trim(now: Date().timeIntervalSince1970)
+        if deviceModel == "AC70P", !deviceID.isEmpty, loaded.device == deviceID {
+            loaded.normalizeLegacyAC70PNoise()
+        }
         history = loaded
     }
 

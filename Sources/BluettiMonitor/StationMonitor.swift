@@ -179,7 +179,7 @@ final class StationMonitor {
                 guard payload.count == 2 else { throw BLEError("Invalid voltage response length") }
                 let voltage = Double(Int(payload[0]) * 256 + Int(payload[1])) / 10
                 guard voltage <= 300 else { throw BLEError("Voltage register returned an implausible value") }
-                reading.acInputVoltage = voltage
+                reading.acInputVoltage = normalizeAC70PInputVoltage(voltage)
             } catch {
                 // A transient failure (including a grid transition) must not
                 // disable telemetry for the rest of the application's session.

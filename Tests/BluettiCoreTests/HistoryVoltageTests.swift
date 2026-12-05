@@ -51,6 +51,32 @@ final class HistoryVoltageTests: XCTestCase {
         XCTAssertEqual(summarizeVoltage(h.raw)?.average, 237.5)
     }
 
+    func testAC70PNoiseFloorAndLegacyHistory() {
+        XCTAssertEqual(normalizeAC70PInputVoltage(0), 0)
+        XCTAssertEqual(normalizeAC70PInputVoltage(0.8), 0)
+        XCTAssertEqual(normalizeAC70PInputVoltage(0.9), 0)
+        XCTAssertEqual(normalizeAC70PInputVoltage(1.9), 0)
+        XCTAssertEqual(normalizeAC70PInputVoltage(2), 2)
+        XCTAssertEqual(normalizeAC70PInputVoltage(180), 180)
+
+        var h = History()
+        h.add(t: 100, input: 0, output: 100, soc: 95, acInputVoltage: 0.8)
+        h.add(t: 103, input: 0, output: 100, soc: 95, acInputVoltage: 0.9)
+        h.add(t: 106, input: 0, output: 100, soc: 95)
+        h.add(t: 160, input: 100, output: 100, soc: 95, acInputVoltage: 235)
+        h.add(t: 220, input: 0, output: 100, soc: 95, acInputVoltage: 0.9)
+        h.normalizeLegacyAC70PNoise()
+        h.normalizeLegacyAC70PNoise()
+        XCTAssertEqual(h.raw[0].voltage?.zeroCount, 1)
+        XCTAssertEqual(h.raw[1].voltage?.plotAverage, 0)
+        XCTAssertNil(h.raw[2].voltage)
+        XCTAssertEqual(h.raw[3].voltage?.average, 235)
+        XCTAssertEqual(h.minutes.first?.voltage?.zeroCount, 2)
+        XCTAssertNil(h.minutes.first?.voltage?.minimum)
+        XCTAssertEqual(h.points(range: 86400, now: 220).last?.voltage?.zeroCount, 1)
+        XCTAssertEqual(summarizeVoltage(h.raw)?.average, 235)
+    }
+
     func testSevenDayRetentionAndLegacyPoint() throws {
         var h = History()
         for i in 0...10082 {
