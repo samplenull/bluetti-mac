@@ -22,6 +22,19 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/BluettiMonitor"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
+# Derive the bundle build number from the checked-out Git history.
+# Source archives without Git metadata retain the Info.plist fallback.
+BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")"
+if [[ -e .git ]]; then
+    if GIT_BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null)" && [[ "$GIT_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+        BUILD_NUMBER="$GIT_BUILD_NUMBER"
+        /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+    fi
+    if [[ "$(git rev-parse --is-shallow-repository 2>/dev/null || true)" == true ]]; then
+        echo "Warning: shallow Git history; build number counts only available commits." >&2
+    fi
+fi
+
 # Identify the actual build, including locally built PRs. Set before signing.
 REVISION="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 if [[ "$REVISION" != unknown ]] && [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
@@ -57,5 +70,5 @@ if [[ -n "${SIGN_IDENTITY:-}" && -n "${NOTARY_PROFILE:-}" ]]; then
 fi
 
 echo "Built $APP"
-echo "      Revision: $REVISION · $BUILD_DATE"
+echo "      Build: $BUILD_NUMBER · Revision: $REVISION · $BUILD_DATE"
 echo "      $ZIP"

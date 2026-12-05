@@ -114,6 +114,8 @@ To install permanently, quit the app, move it to `/Applications`, then enable **
 
 For a universal Apple silicon / Intel build, use `UNIVERSAL=1 ./scripts/build-app.sh`.
 
+The release version is set in `Resources/Info.plist`. The build script derives the bundle build number from `git rev-list --count HEAD` and records the Git revision and UTC build time. These appear in Settings → About. Rebuilding the same commit keeps its build number; different branches may share a number, so use the revision to identify the exact source. Shallow clones count only available commits. Source archives without Git metadata retain the build number from the source plist. The script does not modify tracked files.
+
 ## Compatibility
 
 This fork's encrypted BLE connection, live power and AC input voltage have been exercised on an AC70P. The inherited register maps cover other BLUETTI models, including AC180, AC200PL, AC200M, AC300, AC500, EB3A and EP500. Not every model or firmware version has been verified with this fork.
