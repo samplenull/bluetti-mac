@@ -31,6 +31,26 @@ final class HistoryVoltageTests: XCTestCase {
         XCTAssertEqual(h.raw[1].voltage?.plotAverage, 0)
     }
 
+    func testOutageOnlyRangeAndRecoveryAfterMissingTelemetry() {
+        var h = History()
+        h.add(t: 100, input: 100, output: 100, soc: 100, acInputVoltage: 240)
+        h.add(t: 103, input: 0, output: 100, soc: 99, acInputVoltage: 0)
+        h.add(t: 106, input: 0, output: 100, soc: 99, acInputVoltage: 0)
+        h.add(t: 109, input: 0, output: 100, soc: 99, acInputVoltage: nil)
+        h.add(t: 112, input: 100, output: 100, soc: 99, acInputVoltage: 235)
+
+        let zero = summarizeVoltage(h.raw[1...2])
+        XCTAssertEqual(zero?.zeroCount, 2)
+        XCTAssertNil(zero?.average)
+        XCTAssertNil(zero?.minimum)
+        XCTAssertNil(zero?.maximum)
+        XCTAssertEqual(zero?.plotAverage, 0)
+        XCTAssertNil(summarizeVoltage(h.raw[3...3]))
+        XCTAssertEqual(voltageRuns(h.raw, maxGap: 10).map(\.count), [1, 2, 1])
+        XCTAssertEqual(summarizeVoltage(h.raw)?.onlineCount, 2)
+        XCTAssertEqual(summarizeVoltage(h.raw)?.average, 237.5)
+    }
+
     func testSevenDayRetentionAndLegacyPoint() throws {
         var h = History()
         for i in 0...10082 {

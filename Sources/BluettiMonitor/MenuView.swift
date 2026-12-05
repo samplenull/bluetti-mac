@@ -213,14 +213,15 @@ private struct MenuContent: View, Equatable {
             PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
-            if state.reading?.acInputVoltage != nil || state.voltageChart.points.contains(where: { $0.voltage != nil }) {
-                Divider()
-                VoltageChartView(data: state.voltageChart,
-                                 range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
-                                 liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
-                                 maxGap: state.voltageGap,
-                                 lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
-            }
+            // Keep the chart mounted even without voltage telemetry. In
+            // particular, an outage or a range with no samples must not
+            // resize the MenuBarExtra window or hide access to older history.
+            Divider()
+            VoltageChartView(data: state.voltageChart,
+                             range: Binding(get: { state.voltageChart.range }, set: { model.voltageChartRange = $0 }),
+                             liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
+                             maxGap: state.voltageGap,
+                             lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
@@ -249,6 +250,11 @@ private struct MenuContent: View, Equatable {
         }
         .padding(14)
         .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+        // The system's translucent menu window can leave unpainted areas
+        // during layout changes. Paint the content with a semantic window
+        // background rather than relying entirely on the window material.
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var header: some View {
