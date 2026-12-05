@@ -88,7 +88,14 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 
 ## Telegram notifications
 
-Create a dedicated bot with [BotFather](https://t.me/BotFather), open its chat and press Start. In Settings → Notifications, enter the token and select Check Bot to verify its username. Send any message to that bot, select Detect Chat, and explicitly choose your private chat. Send Test sends the current station status. Enable notifications and Save to store the token in Keychain. Chat ID can also be entered manually.
+Settings → Notifications includes a step-by-step setup guide. Telegram notifications are optional and require your own bot; no separate server is needed.
+
+1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, choose a display name and a unique username ending in `bot`, and copy the API token.
+2. Paste the token in Settings → Notifications and click **Check Bot**. Open the displayed bot link.
+3. Press **Start** in the bot's private chat and send any message. Back in the app, click **Detect Chat** and select your own chat with **Use**. Chat ID can also be entered manually.
+4. Click **Send Test** to receive the current station status. Enable Telegram notifications, select your events, and click **Save** in the Delivery section.
+
+Keep the bot token private. It is stored in macOS Keychain after saving.
 
 The detector uses normalized AC input voltage, not input watts. It confirms changes over 15 seconds by default (at least two readings), establishes the initial state silently, and never interprets missing BLE data as an outage. State and up to 100 queued events persist locally. Messages include the observed event time; duration is omitted or marked unknown after monitoring gaps. Network and rate-limit errors are retried; permanent API errors require correction and Retry. Telegram cannot guarantee exactly-once delivery after an ambiguous network failure. The Mac and internet connection must be available for immediate delivery. AC input loss can also mean an upstream relay disconnected the station, rather than a utility outage.
 

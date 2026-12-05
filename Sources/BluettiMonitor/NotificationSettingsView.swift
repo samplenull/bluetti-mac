@@ -14,8 +14,32 @@ struct NotificationSettingsView: View {
     @State private var result = ""
     @State private var failed = false
     @State private var confirmRemove = false
+    @State private var showSetupGuide = false
 
     var body: some View {
+        Section {
+            DisclosureGroup("How to set up Telegram", isExpanded: $showSetupGuide) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("1. Create a bot").font(.callout.weight(.semibold))
+                        Link("Open @BotFather in Telegram", destination: URL(string: "https://t.me/BotFather")!)
+                        Text("Send /newbot, choose a name and a unique username ending in bot, then copy the API token.")
+                    }
+                    setupStep("2. Connect your bot",
+                              "Paste the token below and click Check Bot. Open the displayed bot link.")
+                    setupStep("3. Find your chat",
+                              "Press Start in the bot's private chat, send any message, then click Detect Chat here. Select your own chat with Use.")
+                    setupStep("4. Test and enable",
+                              "Click Send Test and check that the message arrives. Turn on Telegram notifications, choose the events you want, then click Save in Delivery below.")
+                    Text("Keep your token private. The Mac must be running, connected to the station and online for immediate notifications. No separate server is required.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         Section {
             Toggle("Telegram notifications", isOn: $config.enabled)
             SecureField("Bot token", text: $token, prompt: Text("Enter or keep saved token"))
@@ -37,8 +61,10 @@ struct NotificationSettingsView: View {
                     Link("@\(botUsername)", destination: url)
                 }
             }
-            Text("Open your bot, press Start and send any message. Then detect your private chat.")
-                .font(.caption).foregroundStyle(.secondary)
+            if config.chatID.isEmpty {
+                Text("Send any message to your bot before detecting your chat.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Button("Detect Chat") {
                     connect {
@@ -120,6 +146,7 @@ struct NotificationSettingsView: View {
                         token = ""
                         failed = false
                         result = "Settings saved."
+                        if !config.chatID.isEmpty { showSetupGuide = false }
                     } catch { show(error) }
                 }
                 .disabled(working || service.sending)
@@ -144,10 +171,21 @@ struct NotificationSettingsView: View {
                     connectionFailed = false
                     failed = false
                     result = "Credentials removed."
+                    showSetupGuide = true
                 } catch { show(error) }
             }
         }
-        .onAppear { config = service.config }
+        .onAppear {
+            config = service.config
+            showSetupGuide = config.chatID.isEmpty
+        }
+    }
+
+    private func setupStep(_ title: String, _ description: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.weight(.semibold))
+            Text(description)
+        }
     }
 
     private func show(_ error: Error) {
