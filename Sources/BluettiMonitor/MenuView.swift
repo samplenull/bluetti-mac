@@ -203,6 +203,11 @@ struct MenuView: View {
     var body: some View {
         MenuContent(state: currentState(), model: model)
             .equatable()
+            .background {
+                GeometryReader { geometry in
+                    PopoverWindowSizer(height: geometry.size.height, visible: visible)
+                }
+            }
             .windowVisible($visible)
             .onChange(of: visible, initial: true) { _, visible in
                 model.menuVisible = visible
@@ -266,8 +271,10 @@ private struct MenuContent: View, Equatable {
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
-            Divider()
-            outputs
+            if let reading = state.reading, !reading.canSwitch.isEmpty {
+                Divider()
+                outputs
+            }
             Divider()
             HStack(spacing: 14) {
                 Button {
@@ -292,10 +299,7 @@ private struct MenuContent: View, Equatable {
         .padding(14)
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        // The system's translucent menu window can leave unpainted areas
-        // during layout changes. Paint the content with a semantic window
-        // background rather than relying entirely on the window material.
-        .background(Color(nsColor: .windowBackgroundColor))
+
     }
 
     private var header: some View {
@@ -333,7 +337,7 @@ private struct MenuContent: View, Equatable {
     private var outputs: some View {
         VStack(spacing: 8) {
             ForEach([Output.ac, .dc], id: \.self) { output in
-                if state.reading?.canSwitch.contains(output) ?? true {
+                if state.reading?.canSwitch.contains(output) == true {
                     // Label on the left, switch on the right edge, like the rows above.
                     HStack {
                         Text(output == .ac ? "AC output" : "DC / USB output")
