@@ -4,7 +4,7 @@ import Security
 enum TelegramFailure: LocalizedError {
     case invalidToken, missingToken, invalidChat, keychain(OSStatus)
     case network, rejected(Int, retryAfter: Int?), malformed
-    case noMatchingChat, ambiguousChat
+    case noMatchingChat, ambiguousChat, deliveryInProgress
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +23,7 @@ enum TelegramFailure: LocalizedError {
             }
         case .malformed: return "Unexpected response from Telegram."
         case .noMatchingChat: return "No matching private chat. Send the pairing code to your bot and try again."
+        case .deliveryInProgress: return "A notification is being delivered. Try again shortly."
         case .ambiguousChat: return "Multiple matching chats. Enter your Chat ID manually."
         }
     }

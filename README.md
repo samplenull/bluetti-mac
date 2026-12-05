@@ -24,7 +24,9 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** read-only telemetry for supported encrypted stations, including the AC70P tested with this fork. Output switching remains available where supported on unencrypted devices.
 
-No cloud account, telemetry upload or background service is required. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads are disabled by default.
+- **Optional Telegram notifications:** confirmed AC input loss/restoration, current-status test messages, Keychain token storage and queued delivery after connection failures.
+
+No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
 
 ## Screenshots
 
@@ -83,6 +85,12 @@ Both charts offer `15m`, `1h`, `3h`, `12h`, `24h`, `3d`, and `7d` ranges. Each c
 Voltage summaries preserve positive minimum, maximum and sample-weighted mean, plus the number of measured zero-voltage samples. Zero means the station reports no AC input; missing telemetry (for example, during Mac sleep or BLE disconnection) is not a measured zero. Historical aggregates may obscure short transitions, so the app does not claim exact outage duration or utility-grid availability. A relay upstream of the station can also disconnect its input.
 
 This is a monitoring tool, not a calibrated voltage meter, electrical protection device or safety alarm.
+
+## Telegram notifications
+
+Create a dedicated bot with [BotFather](https://t.me/BotFather), open its chat and press Start. In Settings → Notifications, enter the token, send the displayed pairing code to the bot, and select Detect Chat. Send Test sends the current station status. Enable notifications and Save to store the token in Keychain. Chat ID can also be entered manually.
+
+The detector uses normalized AC input voltage, not input watts. It confirms changes over 15 seconds by default (at least two readings), establishes the initial state silently, and never interprets missing BLE data as an outage. State and up to 100 queued events persist locally. Messages include the observed event time; duration is omitted or marked unknown after monitoring gaps. Network and rate-limit errors are retried; permanent API errors require correction and Retry. Telegram cannot guarantee exactly-once delivery after an ambiguous network failure. The Mac and internet connection must be available for immediate delivery. AC input loss can also mean an upstream relay disconnected the station, rather than a utility outage.
 
 ## Build and install
 

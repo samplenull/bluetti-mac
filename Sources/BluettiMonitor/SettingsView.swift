@@ -14,6 +14,7 @@ struct SettingsView: View {
     private enum Page: String, CaseIterable {
         case station = "Station"
         case menuBar = "Menu Bar"
+        case notifications = "Notifications"
         case general = "General"
         case about = "About"
 
@@ -21,6 +22,7 @@ struct SettingsView: View {
             switch self {
             case .station: return "bolt.batteryblock"
             case .menuBar: return "menubar.rectangle"
+            case .notifications: return "bell"
             case .general: return "gearshape"
             case .about: return "info.circle"
             }
@@ -47,6 +49,7 @@ struct SettingsView: View {
                     switch page ?? .station {
                     case .station: stationSettings
                     case .menuBar: menuBarSettings
+                    case .notifications: NotificationSettingsView(service: model.telegramNotifications)
                     case .general: generalSettings
                     case .about: aboutSettings
                     }
