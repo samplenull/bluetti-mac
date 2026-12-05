@@ -28,10 +28,10 @@ No cloud account, telemetry upload or background service is required. The option
 
 ## Screenshots
 
-Real screenshots from version 1.1.0 running with a BLUETTI AC70P.
+Real screenshots of Bluetti Monitor running with a BLUETTI AC70P.
 
 <p align="center">
-  <img src="docs/screenshots/fork/menu-bar.webp" width="130" alt="Compact two-line menu bar indicator showing 100% battery and 91 W input"><br>
+  <img src="docs/screenshots/fork/menu-bar.webp" width="232" alt="Compact menu bar indicator with station icon, 90% charge, 96 W discharge and 8 h 6 min remaining"><br>
   <em>Compact two-line status indicator</em>
 </p>
 
