@@ -22,6 +22,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/BluettiMonitor"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
+# Identify the actual build, including locally built PRs. Set before signing.
+REVISION="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+if [[ "$REVISION" != unknown ]] && [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    REVISION="$REVISION-dirty"
+fi
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+/usr/libexec/PlistBuddy -c "Add :BluettiBuildRevision string $REVISION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :BluettiBuildDate string $BUILD_DATE" "$APP/Contents/Info.plist"
+
 # App icon from the 1024 px PNG.
 ICONSET="build/AppIcon.iconset"
 rm -rf "$ICONSET" && mkdir -p "$ICONSET"
@@ -48,4 +57,5 @@ if [[ -n "${SIGN_IDENTITY:-}" && -n "${NOTARY_PROFILE:-}" ]]; then
 fi
 
 echo "Built $APP"
+echo "      Revision: $REVISION · $BUILD_DATE"
 echo "      $ZIP"

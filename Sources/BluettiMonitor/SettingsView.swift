@@ -215,7 +215,14 @@ struct SettingsView: View {
 
     private var aboutSettings: some View {
         Section("Bluetti Monitor") {
-            LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+            LabeledContent("Version", value: BuildInfo.current.version)
+            LabeledContent("Build", value: BuildInfo.current.build)
+            LabeledContent("Revision") {
+                Text(BuildInfo.current.revision).monospacedDigit().textSelection(.enabled)
+            }
+            LabeledContent("Built (UTC)") {
+                Text(BuildInfo.current.date).textSelection(.enabled)
+            }
             Text("Personal fork · Unofficial · GPL-2.0-or-later")
                 .foregroundStyle(.secondary)
             Link("Source code", destination: URL(string: "https://github.com/samplenull/bluetti-mac")!)
