@@ -14,6 +14,8 @@ private struct PendingTelegramMessage: Codable {
     var id = UUID()
     let presence: GridPresence
     let text: String
+    // Optional for compatibility with queued plain-text messages from older builds.
+    var parseMode: String? = nil
 }
 
 private struct NotificationStore: Codable {
@@ -81,19 +83,8 @@ final class TelegramNotifications: ObservableObject {
     func test(draftToken: String, chatID: String, reading: Reading?, stale: Bool) async throws {
         let resolved = try token(draftToken)
         let id = try TelegramAPI.chatID(chatID)
-        var lines = ["Bluetti Monitor · Status (test)"]
-        if let reading {
-            lines.append("Station: Bluetti \(reading.model)")
-            if stale {
-                lines.append("Live data unavailable. Last reading: \(Self.timestamp(reading.updated))")
-            } else {
-                lines.append("AC input: " + (reading.acInputVoltage.map { $0 == 0 ? "Absent" : "Present" } ?? "Unknown"))
-                lines.append(contentsOf: Self.details(reading))
-            }
-        } else {
-            lines.append("Station data unavailable.")
-        }
-        try await TelegramAPI.send(token: resolved, chat: id, text: lines.joined(separator: "\n"))
+        let text = TelegramMessageFormatter.status(reading: reading, stale: stale)
+        try await TelegramAPI.send(token: resolved, chat: id, text: text, parseMode: "HTML")
     }
 
     func configure(_ proposed: TelegramConfig, draftToken: String) throws {
@@ -166,7 +157,8 @@ final class TelegramNotifications: ObservableObject {
                                      maxGap: max(10, interval * 3))
         if let event, (event.presence == .offline ? config.notifyLost : config.notifyRestored) {
             let item = PendingTelegramMessage(presence: event.presence,
-                                              text: message(event, reading: reading))
+                                              text: TelegramMessageFormatter.event(event, reading: reading),
+                                              parseMode: "HTML")
             var next = store
             if next.queue.count >= 100 { next.queue.remove(at: sending ? 1 : 0) }
             next.queue.append(item)
@@ -177,46 +169,6 @@ final class TelegramNotifications: ObservableObject {
             updateSnapshot()
         }
         pump()
-    }
-
-    private static func timestamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss ZZZZZ"
-        return formatter.string(from: date)
-    }
-
-    private static func details(_ reading: Reading) -> [String] {
-        var lines = ["Voltage: " + (reading.acInputVoltage.map { String(format: "%.1f V", $0) } ?? "Unknown")]
-        if let soc = reading.soc, soc.isFinite {
-            lines.append(String(format: "Battery: %.0f%%", soc))
-        }
-        lines.append("Input: " + formatPower(reading.acIn == nil && reading.dcIn == nil ? nil : reading.totalIn))
-        lines.append("Output: " + formatPower(reading.acOut == nil && reading.dcOut == nil ? nil : reading.totalOut))
-        switch reading.eta {
-        case .toFull(let minutes): lines.append("Estimated time to full: " + formatMinutes(minutes))
-        case .toEmpty(let minutes): lines.append("Estimated runtime: " + formatMinutes(minutes))
-        case .charged: lines.append("Fully charged")
-        case nil: break
-        }
-        return lines
-    }
-
-    private func message(_ event: GridEvent, reading: Reading) -> String {
-        let lost = event.presence == .offline
-        var lines = [lost ? "🔴 AC input lost" : "🟢 AC input restored",
-                     "Station: Bluetti \(reading.model)",
-                     "Observed: \(Self.timestamp(event.observedAt))"]
-        lines.append(contentsOf: Self.details(reading))
-        if !lost {
-            if let duration = event.observedOutageDuration {
-                let minutes = Int(duration / 60)
-                lines.append("Observed outage: " + (minutes == 0 ? "less than 1 min" : formatMinutes(minutes)))
-            } else {
-                lines.append("Outage duration: unknown")
-            }
-        }
-        return lines.joined(separator: "\n")
     }
 
     func retry() {
@@ -237,7 +189,7 @@ final class TelegramNotifications: ObservableObject {
             do {
                 let token = try self.token()
                 let chat = try TelegramAPI.chatID(self.config.chatID)
-                try await TelegramAPI.send(token: token, chat: chat, text: item.text)
+                try await TelegramAPI.send(token: token, chat: chat, text: item.text, parseMode: item.parseMode)
                 self.store.queue.removeAll { $0.id == item.id }
                 self.persist()
                 self.failures = 0

@@ -171,9 +171,11 @@ enum TelegramAPI {
         return result
     }
 
-    static func send(token: String, chat: Int64, text: String) async throws {
-        let _: Message = try await request("sendMessage", token: token,
-                                           payload: ["chat_id": chat, "text": text])
+    static func send(token: String, chat: Int64, text: String,
+                     parseMode: String? = nil) async throws {
+        var payload: [String: Any] = ["chat_id": chat, "text": text]
+        if let parseMode { payload["parse_mode"] = parseMode }
+        let _: Message = try await request("sendMessage", token: token, payload: payload)
     }
 
     static func bot(token: String) async throws -> TelegramBot {
