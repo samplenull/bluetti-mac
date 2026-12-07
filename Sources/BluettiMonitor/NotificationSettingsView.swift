@@ -28,6 +28,25 @@ struct NotificationSettingsView: View {
     }
 
     var body: some View {
+        Section("macOS") {
+            Toggle("macOS notifications", isOn: Binding(
+                get: { service.nativeEnabled },
+                set: { service.setNativeEnabled($0) }
+            ))
+            .toggleStyle(.switch)
+            .disabled(service.nativeRequesting)
+            Button("Send Test Notification") {
+                service.testNative(reading: model.reading, stale: model.isStale)
+            }
+            .disabled(!service.nativeEnabled || service.nativeRequesting)
+            if service.nativeRequesting { ProgressView().controlSize(.small) }
+            if !service.nativeStatus.isEmpty {
+                Text(service.nativeStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Receive the same enabled events on this Mac, even without Telegram.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+
         Section("Telegram") {
             Toggle("Telegram notifications", isOn: $config.enabled)
                 .disabled(!hasConnection || editing != nil)
@@ -67,8 +86,7 @@ struct NotificationSettingsView: View {
             config = service.config
             savedToken = service.hasSavedToken()
             showGuide = !hasConnection
-            if !hasConnection { begin(savedToken ? .chat : .bot) }
-            else if config.botUsername == nil { verifySavedBot() }
+            if hasConnection && config.botUsername == nil { verifySavedBot() }
         }
 
         Section {
@@ -102,7 +120,35 @@ struct NotificationSettingsView: View {
         } header: {
             Text("Events")
         } footer: {
-            Text("Requires valid voltage readings. Missing BLE data is not an outage. The first confirmed state is silent.")
+            Text("Applies to Telegram and macOS. Missing BLE data is not an outage. The first confirmed state is silent.")
+        }
+        .disabled(working || editing != nil)
+
+        Section {
+            Toggle("Low battery warning", isOn: Binding(
+                get: { config.warningEnabled },
+                set: { config.batteryWarningEnabled = $0 }
+            ))
+            Stepper(value: Binding(get: { config.warningPercent },
+                                   set: { config.batteryWarningPercent = $0 }),
+                    in: max(5, config.criticalPercent + 1)...95) {
+                LabeledContent("Warning at or below", value: "\(config.warningPercent)%")
+            }
+            .disabled(!config.warningEnabled)
+            Toggle("Critical battery alert", isOn: Binding(
+                get: { config.criticalEnabled },
+                set: { config.batteryCriticalEnabled = $0 }
+            ))
+            Stepper(value: Binding(get: { config.criticalPercent },
+                                   set: { config.batteryCriticalPercent = $0 }),
+                    in: 1...min(90, config.warningPercent - 1)) {
+                LabeledContent("Critical at or below", value: "\(config.criticalPercent)%")
+            }
+            .disabled(!config.criticalEnabled)
+        } header: {
+            Text("Battery")
+        } footer: {
+            Text("Only while discharging. Each level alerts once until charge recovers by 5 percentage points. Applies to both channels.")
         }
         .disabled(working || editing != nil)
 
@@ -253,8 +299,8 @@ struct NotificationSettingsView: View {
             savedToken = service.hasSavedToken()
             cancel()
             showGuide = !hasConnection
-            result = config.enabled ? "Settings saved. Notifications enabled." :
-                "Settings saved. Enable notifications and save settings to receive events."
+            result = config.enabled || service.nativeEnabled ? "Settings saved. Notifications enabled." :
+                "Settings saved. Enable a notification channel to receive events."
         } catch { report(error) }
     }
 
