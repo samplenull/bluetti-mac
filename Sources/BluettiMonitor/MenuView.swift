@@ -182,6 +182,8 @@ struct MenuState: Equatable {
     var stale: Bool
     var connected: Bool
     var busy: Bool
+    var adaptiveEnabled: Bool
+    var adaptiveStatus: String
     var animate: Bool
     var chart: ChartData
     var voltageChart: ChartData
@@ -235,6 +237,8 @@ struct MenuView: View {
             stale: model.isStale,
             connected: model.connected,
             busy: model.busy,
+            adaptiveEnabled: model.adaptiveEnabled,
+            adaptiveStatus: model.adaptiveStatus,
             animate: visible,
             chart: model.chartData(range: model.chartRange),
             voltageChart: model.chartData(range: model.voltageChartRange),
@@ -339,43 +343,76 @@ private struct MenuContent: View, Equatable {
 
     private var chargingModeControl: some View {
         let current = state.stale || !state.connected ? nil : state.reading?.chargingMode
-        return HStack {
-            Text("Charging mode").foregroundStyle(.secondary)
-            Spacer()
-            if state.busy { ProgressView().controlSize(.small) }
-            Menu {
-                ForEach(ChargingMode.allCases, id: \.rawValue) { mode in
-                    Button {
-                        if mode != .turbo || confirmTurbo() {
-                            model.setChargingMode(mode)
-                        }
-                    } label: {
-                        if current == mode {
-                            Label(mode.title, systemImage: "checkmark")
-                        } else {
-                            Text(mode.title)
-                        }
-                    }
-                    .disabled(current == mode)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Charging mode").font(.subheadline.weight(.semibold))
+                Spacer()
+                if state.busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(current?.title ?? "Unavailable").font(.caption).foregroundStyle(.secondary)
                 }
-            } label: {
-                Text(current?.title ?? "Unavailable")
             }
-            .fixedSize()
-            .disabled(current == nil || state.busy)
-            .help("Charging mode reported by the station. Turbo is experimental.")
+            HStack(spacing: 6) {
+                ForEach([ChargingMode.silent, .standard, .turbo], id: \.rawValue) { mode in
+                    let selected = current == mode && !state.adaptiveEnabled
+                    Button {
+                        model.setChargingMode(mode)
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: mode == .silent ? "moon.stars.fill" : mode == .standard ? "bolt.circle.fill" : "bolt.fill")
+                                .font(.system(size: 24, weight: .medium))
+                            Text(mode.title).font(.caption.weight(.semibold))
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 11))
+                                .opacity(selected ? 1 : 0.25)
+                        }
+                        .foregroundStyle(selected ? Color.flowGreen : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(selected ? Color.flowGreen.opacity(0.12) : Color.secondary.opacity(0.07),
+                                    in: RoundedRectangle(cornerRadius: 9))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(selected ? Color.flowGreen : Color.secondary.opacity(0.18), lineWidth: selected ? 1.5 : 1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(current == nil || state.busy)
+                    .accessibilityLabel(mode.title)
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
+                }
+            }
+            Button {
+                if state.adaptiveEnabled { model.disableAdaptive() }
+                else { model.enableAdaptive() }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 22, weight: .medium))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Adaptive").font(.callout.weight(.semibold))
+                        Text(state.adaptiveEnabled ? state.adaptiveStatus : (state.adaptiveStatus.hasPrefix("Stopped") ? state.adaptiveStatus : "Automatic charging policy"))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    Image(systemName: state.adaptiveEnabled ? "checkmark.circle.fill" : "circle")
+                }
+                .foregroundStyle(state.adaptiveEnabled ? Color.flowGreen : Color.secondary)
+                .padding(9)
+                .background(state.adaptiveEnabled ? Color.flowGreen.opacity(0.12) : Color.secondary.opacity(0.07),
+                            in: RoundedRectangle(cornerRadius: 9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(state.adaptiveEnabled ? Color.flowGreen : Color.secondary.opacity(0.18), lineWidth: state.adaptiveEnabled ? 1.5 : 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!state.adaptiveEnabled && (current == nil || state.busy))
+            .accessibilityValue(state.adaptiveEnabled ? "Selected" : "Not selected")
         }
-        .font(.callout)
-    }
-
-    private func confirmTurbo() -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Enable Turbo charging?"
-        alert.informativeText = "Turbo increases AC input load. Use only with a suitable, stable power supply. The Turbo register value is not yet verified on AC70P."
-        alert.addButton(withTitle: "Enable Turbo")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private var outputs: some View {
