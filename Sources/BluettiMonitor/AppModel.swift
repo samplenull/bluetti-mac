@@ -244,6 +244,25 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func setChargingMode(_ mode: ChargingMode) {
+        guard let monitor, !busy, connected, let reading,
+              reading.model == "AC70P", reading.chargingMode != nil,
+              Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
+              reading.chargingMode != mode else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            guard self.monitor === monitor else { return }
+            do {
+                try await monitor.setChargingMode(mode)
+            } catch {
+                if self.monitor === monitor {
+                    showAlert("Could not confirm charging mode \(mode.title): \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
     private func showAlert(_ text: String) {
         let alert = NSAlert()
         alert.messageText = "Bluetti Monitor"
