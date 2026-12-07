@@ -61,7 +61,15 @@ public enum TelegramMessageFormatter {
                 let minutes = Int(seconds / 60)
                 return minutes == 0 ? "less than 1 min" : formatMinutes(minutes)
             }
-            lines.append("Outage: <b>\(escape(duration ?? "Unknown"))</b>")
+            if let duration {
+                if event.outageDurationEstimated {
+                    lines.append("Outage: <b>≈ \(escape(duration))</b> <i>(monitoring gaps)</i>")
+                } else {
+                    lines.append("Outage: <b>\(escape(duration))</b>")
+                }
+            } else {
+                lines.append("Outage: <b>Unknown</b> <i>(start not observed)</i>")
+            }
         }
         lines.append("")
         lines.append(contentsOf: details(reading))
