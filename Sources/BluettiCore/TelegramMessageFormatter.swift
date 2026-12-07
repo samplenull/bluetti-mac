@@ -43,10 +43,10 @@ public enum TelegramMessageFormatter {
     }
 
     public static func battery(_ level: BatteryAlertLevel, reading: Reading) -> String {
-        let icon = level == .critical ? "🔴" : "🟠"
+        let icon = level == .full ? "🟢" : level == .critical ? "🔴" : "🟠"
         var lines = ["\(icon) <b>\(escape(level.title))</b>",
                      "<i>\(escape("Bluetti " + reading.model))</i>", ""]
-        lines.append("Discharging")
+        if level != .full { lines.append("Discharging") }
         lines.append(contentsOf: details(reading))
         lines.append("")
         lines.append("<i>Observed · \(escape(timestamp(reading.updated)))</i>")
