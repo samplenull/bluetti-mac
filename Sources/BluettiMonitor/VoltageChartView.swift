@@ -84,6 +84,13 @@ struct VoltageChartView: View {
                 ForEach(run.points, id: \.t) { p in
                     if let v = p.voltage, let low = v.plotMinimum, let high = v.plotMaximum,
                        let avg = v.plotAverage {
+                        // Use the visible axis floor, not zero, for the zoomed chart.
+                        // Each continuous run has a separate series to preserve gaps.
+                        AreaMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
+                                 yStart: .value("Baseline", lower),
+                                 yEnd: .value("Voltage", avg),
+                                 series: .value("Run", "voltage-area-\(run.id)"))
+                            .foregroundStyle(Color.flowGreen.opacity(0.25))
                         RuleMark(x: .value("Time", Date(timeIntervalSince1970: p.t)),
                                  yStart: .value("Min", low), yEnd: .value("Max", high))
                             .foregroundStyle((isAbnormalVoltage(v.minimum, low: lowVoltage, high: highVoltage) ||
