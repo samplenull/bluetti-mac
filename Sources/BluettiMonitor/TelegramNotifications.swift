@@ -2,6 +2,22 @@ import BluettiCore
 import Combine
 import Foundation
 
+struct NotificationRoutes: Codable, Equatable {
+    var lost = false
+    var restored = false
+    var warning = true
+    var critical = true
+    var full = false
+
+    func includes(_ level: BatteryAlertLevel) -> Bool {
+        switch level {
+        case .warning: return warning
+        case .critical: return critical
+        case .full: return full
+        }
+    }
+}
+
 struct TelegramConfig: Codable, Equatable {
     var enabled = false
     var chatID = ""
@@ -14,6 +30,15 @@ struct TelegramConfig: Codable, Equatable {
     var batteryCriticalEnabled: Bool? = true
     var batteryWarningPercent: Int? = 30
     var batteryCriticalPercent: Int? = 10
+    var notifyFull: Bool? = true
+    var nativeRoutes: NotificationRoutes? = nil
+
+    var fullEnabled: Bool { notifyFull ?? true }
+    var localRoutes: NotificationRoutes { nativeRoutes ?? NotificationRoutes() }
+    var telegramRoutes: NotificationRoutes {
+        NotificationRoutes(lost: notifyLost, restored: notifyRestored, warning: warningEnabled,
+                           critical: criticalEnabled, full: fullEnabled)
+    }
 
     var warningEnabled: Bool { batteryWarningEnabled ?? true }
     var criticalEnabled: Bool { batteryCriticalEnabled ?? true }
@@ -37,6 +62,7 @@ private struct NotificationStore: Codable {
     var queue: [PendingTelegramMessage] = []
     var nativeEnabled: Bool? = false
     var batterySnapshot: BatteryAlertDetector.Snapshot? = nil
+    var nativeBatterySnapshot: BatteryAlertDetector.Snapshot? = nil
 }
 
 @MainActor
@@ -49,6 +75,7 @@ final class TelegramNotifications: ObservableObject {
     private static let storageKey = "telegramNotificationState.v1"
     private var detector: GridEventDetector
     private var batteryDetector: BatteryAlertDetector
+    private var nativeBatteryDetector: BatteryAlertDetector
     private let native = NativeNotifications()
     @Published private(set) var nativeRequesting = false
     @Published private(set) var nativeStatus = ""
@@ -68,7 +95,16 @@ final class TelegramNotifications: ObservableObject {
             .flatMap { try? JSONDecoder().decode(NotificationStore.self, from: $0) } ?? NotificationStore()
         detector = GridEventDetector(snapshot: saved.snapshot)
         batteryDetector = BatteryAlertDetector(snapshot: saved.batterySnapshot ?? .init())
+        nativeBatteryDetector = BatteryAlertDetector(snapshot: saved.nativeBatterySnapshot ??
+            ((saved.nativeEnabled ?? false) ? saved.batterySnapshot : nil) ?? .init())
         var initial = saved
+        if initial.config.nativeRoutes == nil {
+            initial.config.nativeRoutes = (saved.nativeEnabled ?? false)
+                ? NotificationRoutes(lost: saved.config.notifyLost, restored: saved.config.notifyRestored,
+                                     warning: saved.config.warningEnabled, critical: saved.config.criticalEnabled)
+                : NotificationRoutes()
+        }
+        initial.nativeBatterySnapshot = nativeBatteryDetector.snapshot
         initial.snapshot = detector.snapshot
         store = initial
         persist()
@@ -122,7 +158,7 @@ final class TelegramNotifications: ObservableObject {
         config.chatID = config.chatID.trimmingCharacters(in: .whitespacesAndNewlines)
         config.confirmation = min(120, max(5, config.confirmation))
         config.batteryWarningPercent = min(95, max(5, config.warningPercent))
-        config.batteryCriticalPercent = min(config.warningPercent - 1, max(1, config.criticalPercent))
+        config.batteryCriticalPercent = min(90, min(config.warningPercent - 1, max(1, config.criticalPercent)))
         let draft = draftToken.trimmingCharacters(in: .whitespacesAndNewlines)
         if config.enabled || !config.chatID.isEmpty {
             config.chatID = String(try TelegramAPI.chatID(config.chatID))
@@ -140,17 +176,27 @@ final class TelegramNotifications: ObservableObject {
         if !nativeEnabled && (!config.enabled || !store.config.enabled) {
             detector = GridEventDetector()
             batteryDetector = BatteryAlertDetector()
+            nativeBatteryDetector = BatteryAlertDetector()
             next.stationID = ""
         } else if config.confirmation != store.config.confirmation {
             detector.interrupt()
         }
-        if thresholdsChanged { batteryDetector = BatteryAlertDetector() }
+        if thresholdsChanged {
+            var telegramSnapshot = batteryDetector.snapshot
+            telegramSnapshot.warned = false
+            telegramSnapshot.critical = false
+            batteryDetector = BatteryAlertDetector(snapshot: telegramSnapshot)
+            var localSnapshot = nativeBatteryDetector.snapshot
+            localSnapshot.warned = false
+            localSnapshot.critical = false
+            nativeBatteryDetector = BatteryAlertDetector(snapshot: localSnapshot)
+        }
         if resetQueue {
             next.queue.removeAll()
         } else {
             next.queue.removeAll { item in
                 if let level = item.batteryLevel {
-                    return thresholdsChanged || (level == .warning ? !config.warningEnabled : !config.criticalEnabled)
+                    return (thresholdsChanged && level != .full) || !config.telegramRoutes.includes(level)
                 }
                 if let presence = item.presence {
                     return presence == .offline ? !config.notifyLost : !config.notifyRestored
@@ -160,6 +206,7 @@ final class TelegramNotifications: ObservableObject {
         }
         next.snapshot = detector.snapshot
         next.batterySnapshot = batteryDetector.snapshot
+        next.nativeBatterySnapshot = nativeBatteryDetector.snapshot
         next.config = config
         store = next
         persist()
@@ -179,9 +226,11 @@ final class TelegramNotifications: ObservableObject {
         if !nativeEnabled {
             detector = GridEventDetector()
             batteryDetector = BatteryAlertDetector()
+            nativeBatteryDetector = BatteryAlertDetector()
             next.stationID = ""
             next.snapshot = detector.snapshot
             next.batterySnapshot = batteryDetector.snapshot
+            next.nativeBatterySnapshot = nativeBatteryDetector.snapshot
         }
         store = next
         persist()
@@ -240,9 +289,11 @@ final class TelegramNotifications: ObservableObject {
     }
 
     private func updateSnapshot() {
-        if store.snapshot != detector.snapshot || store.batterySnapshot != batteryDetector.snapshot {
+        if store.snapshot != detector.snapshot || store.batterySnapshot != batteryDetector.snapshot ||
+            store.nativeBatterySnapshot != nativeBatteryDetector.snapshot {
             store.snapshot = detector.snapshot
             store.batterySnapshot = batteryDetector.snapshot
+            store.nativeBatterySnapshot = nativeBatteryDetector.snapshot
             persist()
         }
     }
@@ -254,6 +305,7 @@ final class TelegramNotifications: ObservableObject {
         next.queue.append(item)
         next.snapshot = detector.snapshot
         next.batterySnapshot = batteryDetector.snapshot
+        next.nativeBatterySnapshot = nativeBatteryDetector.snapshot
         store = next
         persist()
     }
@@ -263,29 +315,47 @@ final class TelegramNotifications: ObservableObject {
         if store.stationID != stationID {
             detector = GridEventDetector()
             batteryDetector = BatteryAlertDetector()
+            nativeBatteryDetector = BatteryAlertDetector()
             store.stationID = stationID
             store.snapshot = detector.snapshot
             store.batterySnapshot = batteryDetector.snapshot
+            store.nativeBatterySnapshot = nativeBatteryDetector.snapshot
             persist()
         }
         let event = detector.observe(voltage: reading.acInputVoltage, at: reading.updated,
                                      confirmation: config.confirmation,
                                      maxGap: max(10, interval * 3))
-        if let event, (event.presence == .offline ? config.notifyLost : config.notifyRestored) {
+        if let event {
+            let lost = event.presence == .offline
             let html = TelegramMessageFormatter.event(event, reading: reading)
-            enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
-            sendNative(title: event.presence == .offline ? "AC input lost" : "AC input restored", html: html)
+            if lost ? config.notifyLost : config.notifyRestored {
+                enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
+            }
+            if lost ? config.localRoutes.lost : config.localRoutes.restored {
+                sendNative(title: lost ? "AC input lost" : "AC input restored", html: html)
+            }
         }
         // Missing power telemetry cannot establish discharging.
         let powerValid = [reading.acIn, reading.acOut].allSatisfy { $0?.isFinite == true } &&
             [reading.dcIn, reading.dcOut].allSatisfy { $0?.isFinite != false }
-        let level = batteryDetector.observe(soc: reading.soc, activity: powerValid ? activity : .idle,
-                                           warning: config.warningPercent, critical: config.criticalPercent,
-                                           warningEnabled: config.warningEnabled, criticalEnabled: config.criticalEnabled)
-        if let level, (level == .warning ? config.warningEnabled : config.criticalEnabled) {
-            let html = TelegramMessageFormatter.battery(level, reading: reading)
-            enqueue(PendingTelegramMessage(batteryLevel: level, text: html, parseMode: "HTML"))
-            sendNative(title: level.title, html: html)
+        let activity = powerValid ? activity : .idle
+        let telegram = config.telegramRoutes
+        let local = config.localRoutes
+        if let level = batteryDetector.observe(soc: reading.soc, activity: activity,
+                                               warning: config.warningPercent, critical: config.criticalPercent,
+                                               warningEnabled: config.enabled && telegram.warning,
+                                               criticalEnabled: config.enabled && telegram.critical,
+                                               fullEnabled: config.enabled && telegram.full) {
+            enqueue(PendingTelegramMessage(batteryLevel: level,
+                                          text: TelegramMessageFormatter.battery(level, reading: reading),
+                                          parseMode: "HTML"))
+        }
+        if let level = nativeBatteryDetector.observe(soc: reading.soc, activity: activity,
+                                                     warning: config.warningPercent, critical: config.criticalPercent,
+                                                     warningEnabled: nativeEnabled && local.warning,
+                                                     criticalEnabled: nativeEnabled && local.critical,
+                                                     fullEnabled: nativeEnabled && local.full) {
+            sendNative(title: level.title, html: TelegramMessageFormatter.battery(level, reading: reading))
         }
         updateSnapshot()
         pump()
