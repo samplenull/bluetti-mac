@@ -128,39 +128,57 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var chargingSettings: some View {
-        Section("Adaptive charging") {
-            LabeledContent("Policy", value: model.adaptiveEnabled ? "Active" : "Off")
-            Text("Select Adaptive in the menu bar popover to activate this policy. Selecting a manual mode stops automation.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("AC70P only. Adaptive is off on app launch and after station or connection settings change.")
-                .font(.caption).foregroundStyle(.secondary)
+        Section {
+            Toggle(isOn: Binding(
+                get: { model.adaptiveEnabled },
+                set: { enabled in
+                    if enabled { model.enableAdaptive() }
+                    else { model.disableAdaptive() }
+                }
+            )) {
+                Text("Adaptive charging mode")
+                Text("Automatically switches between Standard and Turbo.")
+            }
+            .toggleStyle(.switch)
+            .disabled(!model.adaptiveEnabled && !model.canEnableAdaptive)
+            if model.adaptiveEnabled {
+                LabeledContent("Current mode", value: model.isStale ? "Unavailable" : (model.reading?.chargingMode?.title ?? "Unavailable"))
+                Text(model.adaptiveStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if !model.canEnableAdaptive {
+                Text("Connect to an AC70P to enable Adaptive.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } footer: {
+            Text("Selecting a manual mode turns Adaptive off. Adaptive is also off after restarting the app.")
         }
+
         Section("Battery") {
             Stepper(value: $model.adaptivePolicy.turboStartSOC,
                     in: 5...min(90, model.adaptivePolicy.turboStopSOC - 5), step: 5) {
-                Text("Start Turbo at or below \(model.adaptivePolicy.turboStartSOC)%")
+                LabeledContent("Start Turbo at or below", value: "\(model.adaptivePolicy.turboStartSOC)%")
             }
             Stepper(value: $model.adaptivePolicy.turboStopSOC,
                     in: (model.adaptivePolicy.turboStartSOC + 5)...100, step: 5) {
-                Text("Return to Standard at \(model.adaptivePolicy.turboStopSOC)%")
+                LabeledContent("Return to Standard at", value: "\(model.adaptivePolicy.turboStopSOC)%")
             }
         }
-        Section("Grid voltage") {
+        Section {
             Stepper(value: $model.adaptivePolicy.minimumTurboVoltage, in: 160...245) {
-                Text("Minimum voltage for Turbo: \(model.adaptivePolicy.minimumTurboVoltage) V")
+                LabeledContent("Minimum voltage for Turbo", value: "\(model.adaptivePolicy.minimumTurboVoltage) V")
             }
             Stepper(value: $model.adaptivePolicy.stableSeconds, in: 10...600, step: 10) {
-                Text("Wait before enabling Turbo: \(model.adaptivePolicy.stableSeconds) s")
+                LabeledContent("Wait before enabling Turbo", value: "\(model.adaptivePolicy.stableSeconds) s")
             }
-            Text("Turbo requires voltage at or above the minimum for the entire waiting period. Below the minimum, return to Standard immediately. Adaptive uses Standard and Turbo only; Silent is manual.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("An update interval of 10 s or less is required to enable Turbo automatically.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Grid voltage")
+        } footer: {
+            Text("Below the minimum voltage, charging returns to Standard immediately. Set the update interval to 10 s or less.")
         }
         Section {
             Button("Restore defaults") { model.adaptivePolicy = AdaptiveChargingPolicy() }
-            Text("When the Mac sleeps, Bluetooth disconnects or telemetry is missing, the station may retain its last mode. This policy is not electrical protection.")
-                .font(.caption).foregroundStyle(.secondary)
+        } footer: {
+            Text("If the Mac sleeps or Bluetooth disconnects, the station may keep its last mode. Adaptive is not a substitute for electrical protection.")
         }
     }
 
