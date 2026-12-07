@@ -43,4 +43,15 @@ final class TelegramMessageFormatterTests: XCTestCase {
         XCTAssertTrue(text.contains("234.5 V"))
         XCTAssertTrue(text.contains("To full: <b>≈"))
     }
+    func testOutageDurationUncertainty() {
+        let reading = Reading(model: "AC70P", soc: 50)
+        let estimated = GridEvent(presence: .online, observedAt: Date(timeIntervalSince1970: 7500),
+                                  observedOutageDuration: 7500, outageDurationEstimated: true)
+        let unknown = GridEvent(presence: .online, observedAt: Date(timeIntervalSince1970: 7500),
+                                observedOutageDuration: nil)
+        XCTAssertTrue(TelegramMessageFormatter.event(estimated, reading: reading)
+            .contains("Outage: <b>≈ 2 h 5 min</b> <i>(monitoring gaps)</i>"))
+        XCTAssertTrue(TelegramMessageFormatter.event(unknown, reading: reading)
+            .contains("Outage: <b>Unknown</b> <i>(start not observed)</i>"))
+    }
 }
