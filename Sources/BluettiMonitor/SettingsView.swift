@@ -151,34 +151,36 @@ struct SettingsView: View {
             }
         } footer: {
             Text("Selecting a manual mode turns Adaptive off. Adaptive is also off after restarting the app.")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
 
         Section("Battery") {
-            Stepper(value: $model.adaptivePolicy.turboStartSOC,
-                    in: 5...min(90, model.adaptivePolicy.turboStopSOC - 5), step: 5) {
-                LabeledContent("Start Turbo at or below", value: "\(model.adaptivePolicy.turboStartSOC)%")
-            }
-            Stepper(value: $model.adaptivePolicy.turboStopSOC,
-                    in: (model.adaptivePolicy.turboStartSOC + 5)...100, step: 5) {
-                LabeledContent("Return to Standard at", value: "\(model.adaptivePolicy.turboStopSOC)%")
-            }
+            SettingsStepper("Start Turbo at or below", value: $model.adaptivePolicy.turboStartSOC,
+                            in: 5...min(90, model.adaptivePolicy.turboStopSOC - 5), step: 5,
+                            display: "\(model.adaptivePolicy.turboStartSOC)%")
+            SettingsStepper("Return to Standard at", value: $model.adaptivePolicy.turboStopSOC,
+                            in: (model.adaptivePolicy.turboStartSOC + 5)...100, step: 5,
+                            display: "\(model.adaptivePolicy.turboStopSOC)%")
         }
         Section {
-            Stepper(value: $model.adaptivePolicy.minimumTurboVoltage, in: 160...245) {
-                LabeledContent("Minimum voltage for Turbo", value: "\(model.adaptivePolicy.minimumTurboVoltage) V")
-            }
-            Stepper(value: $model.adaptivePolicy.stableSeconds, in: 10...600, step: 10) {
-                LabeledContent("Wait before enabling Turbo", value: "\(model.adaptivePolicy.stableSeconds) s")
-            }
+            SettingsStepper("Minimum voltage for Turbo", value: $model.adaptivePolicy.minimumTurboVoltage,
+                            in: 160...245, display: "\(model.adaptivePolicy.minimumTurboVoltage) V")
+            SettingsStepper("Wait before enabling Turbo", value: $model.adaptivePolicy.stableSeconds,
+                            in: 10...600, step: 10, display: "\(model.adaptivePolicy.stableSeconds) s")
         } header: {
             Text("Grid voltage")
         } footer: {
             Text("Below the minimum voltage, charging returns to Standard immediately. Set the update interval to 10 s or less.")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         Section {
             Button("Restore defaults") { model.adaptivePolicy = AdaptiveChargingPolicy() }
         } footer: {
             Text("If the Mac sleeps or Bluetooth disconnects, the station may keep its last mode. Adaptive is not a substitute for electrical protection.")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -324,5 +326,42 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             model.customImage = url.path
         }
+    }
+}
+
+
+/// Keep the numeric value next to the native stepper rather than in its label.
+/// SwiftUI's grouped Form otherwise distributes the label and control separately.
+struct SettingsStepper<Value: Strideable>: View {
+    let title: String
+    @Binding var value: Value
+    let bounds: ClosedRange<Value>
+    let step: Value.Stride
+    let display: String
+
+    init(_ title: String, value: Binding<Value>, in bounds: ClosedRange<Value>,
+         step: Value.Stride = 1, display: String) {
+        self.title = title
+        self._value = value
+        self.bounds = bounds
+        self.step = step
+        self.display = display
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(display)
+                .monospacedDigit()
+                .fixedSize()
+                .accessibilityHidden(true)
+            Stepper(title, value: $value, in: bounds, step: step)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel(title)
+                .accessibilityValue(display)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
