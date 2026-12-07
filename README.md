@@ -4,11 +4,13 @@ A lightweight macOS menu bar monitor for BLUETTI portable power stations, with l
 
 This is an independent personal fork of [boglab33/bluetti-mac](https://github.com/boglab33/bluetti-mac), originally developed as the macOS companion to [bluetti-gnome](https://github.com/boglab33/bluetti-gnome). It builds on the original project's local Bluetooth monitoring and extends it for everyday power and grid-voltage monitoring.
 
-**Version 1.2.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
+**Version 1.3.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
 
 **[Download latest release](https://github.com/samplenull/bluetti-mac/releases/latest)** · Universal build (Apple silicon / Intel)
 
-[Features](#features) · [Screenshots](#screenshots) · [Telegram notifications](#telegram-notifications) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
+See [release notes](docs/releases/1.3.0.md) for the changes in 1.3.0.
+
+[Features](#features) · [Screenshots](#screenshots) · [Charging](#ac70p-charging-control) · [Notifications](#notifications) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
 
 <p align="center">
   <img src="docs/screenshots/fork/dashboard.webp" width="900" alt="Bluetti Dashboard showing battery charge, power input and output, and AC input voltage history">
@@ -25,11 +27,11 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
 - **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, Keychain token storage and queued Telegram delivery.
 
-No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
+No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads, Telegram delivery and macOS notifications are disabled by default.
 
 ## Screenshots
 
-Real screenshots of Bluetti Monitor running with a BLUETTI AC70P.
+Real screenshots of Bluetti Monitor running with a BLUETTI AC70P. These screenshots are from earlier builds; the 1.3.0 charging controls and notification matrix are not yet pictured.
 
 <p align="center">
   <img src="docs/screenshots/fork/menu-bar.webp" width="232" alt="Compact menu bar indicator with station icon, 90% charge, 96 W discharge and 8 h 6 min remaining"><br>
@@ -72,7 +74,7 @@ Adaptive and net power modes use the difference between reported input and outpu
 
 ## Voltage monitoring and history
 
-The AC70P input-voltage register is read over BLE (register `1314`, resolution 0.1 V). The graph automatically adjusts its voltage scale, includes a 230 V reference and highlights readings outside the configured limits. The dashboard provides a larger view of the same data.
+The AC70P input-voltage register is read over BLE (register `1314`, resolution 0.1 V). The filled voltage graph automatically adjusts its voltage scale, preserves gaps in telemetry, includes a 230 V reference and highlights readings outside the configured limits. The dashboard provides a larger view of the same data.
 
 Both charts offer `15m`, `1h`, `3h`, `12h`, `24h`, `3d`, and `7d` ranges. Each chart remembers its range independently; the popover and dashboard share the selected range for each chart type.
 
@@ -85,9 +87,13 @@ Voltage summaries preserve positive minimum, maximum and sample-weighted mean, p
 
 This is a monitoring tool, not a calibrated voltage meter, electrical protection device or safety alarm.
 
-## Telegram notifications
+## AC70P charging control
 
-Settings → Notifications also offers optional native macOS notifications with a separate test button. The Events matrix lets you select Telegram, macOS, both, or neither for each event independently. Both channels share the battery thresholds, but delivery and battery-alert latches are independent. Local delivery works without Telegram or internet access. Low battery warning defaults to 30%, critical alert to 10%. Both are configurable and trigger only during estimated battery discharge. Each level rearms after charge recovers five percentage points above its threshold. A first observation at critical charge sends only the critical alert on a channel where both battery warnings are enabled. The full-charge event fires when the battery reaches 100%; the first reading at 100% is silent, and after a full charge it rearms at 95% or below. The latches persist across app restarts and reconnects for the monitored station. Native notifications require macOS permission and are subject to system notification and Focus settings.
+The popover presents four equal charging choices: Silent (blue), Standard (green), Turbo (orange), and Adaptive (purple). The first three choices directly control the station's charging mode. The dashboard displays the confirmed hardware mode and Adaptive status. Adaptive is an app-level policy that switches between Standard and Turbo. Enable or disable Adaptive in the popover or Settings → Charging. The settings also provide two battery thresholds, one minimum voltage, and a waiting period. Defaults: enable Turbo at or below 30% after 30 seconds of consecutive fresh readings at or above 190 V; return to Standard at 80% or immediately below the configured voltage. Silent remains manual. Automatic Turbo requires an update interval of at most 10 seconds. Missing data pauses decisions and interrupts the waiting period. Manual selection disables Adaptive. Policy settings persist, but Adaptive must be enabled again after app launch or connection configuration changes. An unconfirmed automatic write disables Adaptive. The station can retain its last mode when the Mac sleeps, quits or loses Bluetooth. The voltage threshold is a user preference, not a verified safe voltage for every installation; this feature does not replace electrical protection.
+
+## Notifications
+
+Settings → Notifications also offers optional native macOS notifications with a separate test button. The Events matrix lets you select Telegram, macOS, both, or neither for each event independently. Both channels share the battery thresholds, but delivery and battery-alert latches are independent. Local delivery works without Telegram or internet access. Low battery warning defaults to 30%, critical alert to 10%. Both are configurable and trigger only during estimated battery discharge. Each level rearms after charge recovers five percentage points above its threshold. A first observation at critical charge sends only the critical alert on a channel where both battery warnings are enabled. The full-charge event fires when the battery reports 100% regardless of input/output power or connected loads; the first reading at 100% is silent, and after a full charge it rearms at 95% or below. The latches persist across app restarts and reconnects for the monitored station. Native notifications require macOS permission and are subject to system notification and Focus settings. Use the separate channel switches and test buttons to enable and verify delivery, and save the event matrix and thresholds with **Save Settings**.
 
 Settings → Notifications includes a step-by-step setup guide. Telegram notifications are optional and require your own bot; no separate server is needed.
 
@@ -124,7 +130,7 @@ swift test
 open "build/Bluetti Monitor.app"
 ```
 
-The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.2.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.3.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
 
 On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
@@ -139,7 +145,7 @@ The release version is set in `Resources/Info.plist`. The build script derives t
 This fork's encrypted BLE connection, live power and AC input voltage have been exercised on an AC70P. The inherited register maps cover other BLUETTI models, including AC180, AC200PL, AC200M, AC300, AC500, EB3A and EP500. Not every model or firmware version has been verified with this fork.
 
 - AC input voltage polling is currently implemented specifically for AC70P.
-- Encrypted stations are read-only except for AC70P charging-mode control (register 2020). Standard, Silent and Turbo manual changes have been verified on the fork author's AC70P. Adaptive automation is new and requires hardware validation. Unencrypted output controls are available only on models with supported control registers.
+- Encrypted stations are read-only except for AC70P charging-mode control (register 2020). Standard, Silent and Turbo manual changes have been verified on the fork author's AC70P. The simplified Adaptive policy has also been exercised on the fork author's AC70P; the final notification changes have not yet been fully validated through a real outage and recharge cycle. Unencrypted output controls are available only on models with supported control registers.
 - The station may allow only one Bluetooth connection at a time. Disable **Stay connected** or quit the app to allow the phone app to connect.
 - Polling defaults to three seconds and can be changed in Station settings. Readings are sampled, not continuous.
 
@@ -151,9 +157,9 @@ History is stored in `~/Library/Application Support/BluettiMonitorPersonal/histo
 
 | Component | Responsibility |
 | --- | --- |
-| `Sources/BluettiCore` | Modbus framing, device profiles, encryption, history aggregation and menu bar presentation |
-| `Sources/BluettiMonitor` | CoreBluetooth polling, app state, SwiftUI popover, dashboard, charts and settings |
-| `Tests/BluettiCoreTests` | Protocol, encryption, history and indicator logic tests |
+| `Sources/BluettiCore` | Modbus framing, device profiles, encryption, history aggregation, adaptive charging, notification detection and menu bar presentation |
+| `Sources/BluettiMonitor` | CoreBluetooth polling, app state, SwiftUI popover, dashboard, charts, settings and notification delivery |
+| `Tests/BluettiCoreTests` | Protocol, encryption, history, indicator, charging and notification logic tests |
 | `scripts/build-app.sh` | Build, app bundle and archive |
 
 See [current fork notes](docs/FORK.md) and the [original development notes](docs/DEVELOPMENT.md) for inherited protocol details and architecture. Some of their status and release information predates the changes in this fork.
@@ -168,7 +174,3 @@ See [current fork notes](docs/FORK.md) and the [original development notes](docs
 ## License
 
 GPL-2.0-or-later, inherited from upstream. Register maps and encryption components retain their original MIT notices (see `Devices.swift` and `Encryption.swift`). This project is unofficial and is not affiliated with BLUETTI.
-
-### AC70P Adaptive charging
-
-The popover presents four equal charging choices: Silent (blue), Standard (green), Turbo (orange), and Adaptive (purple). Adaptive is an app-level policy that switches between Standard and Turbo. Enable or disable Adaptive in the popover or Settings → Charging. The settings also provide two battery thresholds, one minimum voltage, and a waiting period. Defaults: enable Turbo at or below 30% after 30 seconds of consecutive fresh readings at or above 190 V; return to Standard at 80% or immediately below the configured voltage. Silent remains manual. Automatic Turbo requires an update interval of at most 10 seconds. Missing data pauses decisions and interrupts the waiting period. Manual selection disables Adaptive. Policy settings persist, but Adaptive must be enabled again after app launch or connection configuration changes. An unconfirmed automatic write disables Adaptive. The station can retain its last mode when the Mac sleeps, quits or loses Bluetooth. The voltage threshold is a user preference, not a verified safe voltage for every installation; this feature does not replace electrical protection.
