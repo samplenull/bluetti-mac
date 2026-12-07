@@ -51,6 +51,8 @@ final class StationMonitor {
 
     var onReading: (Reading) -> Void = { _ in }
     var onError: (String) -> Void = { _ in }
+    var onAdaptiveStatus: (String) -> Void = { _ in }
+    var onAdaptiveFailure: (String) -> Void = { _ in }
     /// A station was detected automatically: (id, model, name).
     var onFound: (UUID, String, String) -> Void = { _, _, _ in }
 
@@ -63,6 +65,10 @@ final class StationMonitor {
     private var failures = 0
     private var voltageProbeRetryAt = Date.distantPast
     private static let voltageProbeRetryDelay: TimeInterval = 30
+    private var chargingModeProbeRetryAt = Date.distantPast
+    private var lastChargingModeRaw: UInt16?
+    private var adaptivePolicy: AdaptiveChargingPolicy?
+    private var adaptiveEngine = AdaptiveChargingEngine()
     private var wake = false
     private var stopped = false
     /// The sleep between polls; cancelled to wake the loop early.
@@ -88,6 +94,12 @@ final class StationMonitor {
     func refresh() {
         wake = true
         sleeper?.cancel()
+    }
+
+    func setAdaptivePolicy(_ policy: AdaptiveChargingPolicy?) {
+        adaptivePolicy = policy
+        adaptiveEngine.reset()
+        refresh()
     }
 
     private func loop() async {
@@ -170,7 +182,7 @@ final class StationMonitor {
         }
         StationEncryptionHints.set(link.isEncrypted, for: link.peripheral.identifier)
         var reading = Reading(profile: profile, values: values)
-        if link.isEncrypted { reading.canSwitch = [] } // Encrypted links remain read-only.
+        if link.isEncrypted { reading.canSwitch = [] } // No encrypted output switching.
         // AC70P: upstream bluetti-bt-lib documents register 1314, 0.1 V.
         // Probe separately so an unsupported register cannot discard the core reading.
         if profile.model == "AC70P", Date() >= voltageProbeRetryAt {
@@ -190,6 +202,27 @@ final class StationMonitor {
                 dropLink()
             }
         }
+        // Experimental AC70P control register: read only, isolated from core
+        // telemetry and the voltage probe. Never reuse a link after a failed request.
+        if profile.model == "AC70P", self.link === link, link.connected,
+           Date() >= chargingModeProbeRetryAt {
+            do {
+                let payload = try await link.request(.read(ChargingMode.register, count: 1))
+                guard payload.count == 2 else { throw BLEError("Invalid charging-mode response length") }
+                let raw = (UInt16(payload[0]) << 8) | UInt16(payload[1])
+                reading.chargingModeRaw = raw
+                if lastChargingModeRaw != raw {
+                    NSLog("[CHARGE-MODE-PROBE] register 2020 = %d (0x%04X), AC input %@",
+                          Int(raw), Int(raw), formatPower(reading.acIn))
+                    lastChargingModeRaw = raw
+                }
+            } catch {
+                chargingModeProbeRetryAt = Date().addingTimeInterval(30)
+                lastChargingModeRaw = nil
+                NSLog("[CHARGE-MODE-PROBE] retry in 30 s: %@", error.localizedDescription)
+                dropLink()
+            }
+        }
         return reading
     }
 
@@ -200,8 +233,15 @@ final class StationMonitor {
             if stopped { dropLink(); return } // stopped while connecting
             let reading = try await readNow()
             failures = 0
-            if !stopped { onReading(reading) }
+            if !stopped {
+                onReading(reading)
+                await applyAdaptivePolicy(to: reading)
+            }
         } catch {
+            adaptiveEngine.reset()
+            if adaptivePolicy != nil, !stopped {
+                onAdaptiveStatus("Paused · waiting for connection")
+            }
             dropLink()
             // A stale mode (e.g. after a firmware update) must not prevent a fresh scan.
             if !stopped, let id = options.deviceID { StationEncryptionHints.clear(id) }
@@ -210,6 +250,89 @@ final class StationMonitor {
             return
         }
         if stopped || !options.keepConnected { dropLink() }
+    }
+
+    /// Runs inside the same serial queue as manual writes and polling.
+    private func applyAdaptivePolicy(to reading: Reading) async {
+        guard !stopped, let policy = adaptivePolicy else { return }
+        guard let link, link.connected, link.isEncrypted, profile?.model == "AC70P" else {
+            adaptiveEngine.reset()
+            onAdaptiveStatus("Paused · waiting for connection")
+            return
+        }
+        let decision = adaptiveEngine.evaluate(reading, policy: policy, now: Date(),
+                                               pollInterval: options.interval)
+        onAdaptiveStatus(decision.status)
+        guard let target = decision.target, target != reading.chargingMode else { return }
+        do {
+            try await link.writeAC70PChargingMode(target)
+            try await Task.sleep(for: .seconds(1))
+            guard !stopped, self.link === link, link.connected else {
+                throw BLEError("Connection lost before charging mode could be confirmed")
+            }
+            let after = try await readNow()
+            guard !stopped else { return }
+            onReading(after)
+            guard after.chargingMode == target else {
+                throw BLEError("Station did not confirm the requested charging mode")
+            }
+            NSLog("[ADAPTIVE-CHARGE] confirmed %@", target.title)
+            if adaptivePolicy == policy {
+                onAdaptiveStatus("\(target.title) · confirmed")
+            }
+        } catch {
+            dropLink()
+            adaptiveEngine.reset()
+            if !stopped {
+                let wasActive = adaptivePolicy != nil
+                adaptivePolicy = nil
+                if wasActive { onAdaptiveFailure(error.localizedDescription) }
+                onError("Charging mode not confirmed; reconnecting")
+                refresh()
+            }
+        }
+    }
+
+    /// A manual charge-mode change, serialized with all polling and controls.
+    /// A fresh read before the write and another afterwards are mandatory.
+    func setChargingMode(_ mode: ChargingMode) async throws {
+        try await queue.run { [self] in
+            do {
+                guard !stopped, options.model == "AC70P" else {
+                    throw BLEError("Charging-mode control is only available on AC70P")
+                }
+                try await ensureLink()
+                guard !stopped else { throw BLEError("Monitor stopped") }
+                let before = try await readNow()
+                guard !stopped, let link, link.connected, link.isEncrypted,
+                      profile?.model == "AC70P", let current = before.chargingMode else {
+                    throw BLEError("Could not verify the current charging mode on an encrypted AC70P")
+                }
+                onReading(before)
+                if current != mode {
+                    try await link.writeAC70PChargingMode(mode)
+                    try await Task.sleep(for: .seconds(1))
+                    guard !stopped, self.link === link, link.connected else {
+                        throw BLEError("Connection lost before charging mode could be confirmed")
+                    }
+                    let after = try await readNow()
+                    guard !stopped else { throw BLEError("Monitor stopped") }
+                    onReading(after)
+                    guard after.chargingMode == mode else {
+                        throw BLEError("Station did not confirm the requested charging mode")
+                    }
+                }
+                if !options.keepConnected { dropLink() }
+                refresh()
+            } catch {
+                dropLink()
+                if !stopped {
+                    onError("Charging mode not confirmed; reconnecting")
+                    refresh()
+                }
+                throw error
+            }
+        }
     }
 
     /// Switches an output; returns true once the station reports the new state.

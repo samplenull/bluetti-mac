@@ -7,10 +7,22 @@ final class TelegramMessageFormatterTests: XCTestCase {
         var reading = Reading(model: "AC70P", soc: 68, acIn: 0, dcIn: 0, acOut: 93, dcOut: 0)
         reading.acInputVoltage = 0
         let text = TelegramMessageFormatter.status(reading: reading, stale: false)
-        XCTAssertTrue(text.contains("🔴 AC input: <b>Offline</b> · 0.0 V"))
+        XCTAssertTrue(text.contains("🔌 AC input: <b>Offline</b> · 0.0 V"))
         XCTAssertTrue(text.contains("Battery: <b>68%</b>"))
         XCTAssertTrue(text.contains("Output: <b>93 W</b>"))
         XCTAssertTrue(text.contains("Time left: <b>≈ 6 h 19 min</b>"))
+    }
+
+    func testEventIconsMatchNativeTitles() {
+        let reading = Reading(model: "AC70P", soc: 10)
+        let loss = GridEvent(presence: .offline, observedAt: Date(timeIntervalSince1970: 0), observedOutageDuration: nil)
+        XCTAssertTrue(TelegramMessageFormatter.event(loss, reading: reading).hasPrefix("🔌 <b>AC input lost</b>"))
+        XCTAssertEqual(TelegramMessageFormatter.nativeGridTitle(.offline), "🔌 AC input lost")
+        XCTAssertEqual(TelegramMessageFormatter.nativeGridTitle(.online), "⚡ AC input restored")
+        for (level, icon) in [(BatteryAlertLevel.warning, "🪫"), (.critical, "⚠️"), (.full, "🔋")] {
+            XCTAssertTrue(TelegramMessageFormatter.battery(level, reading: reading).hasPrefix("\(icon) <b>\(level.title)</b>"))
+            XCTAssertEqual(TelegramMessageFormatter.nativeBatteryTitle(level), "\(icon) \(level.title)")
+        }
     }
 
     func testStaleReadingDoesNotAdvertiseLiveValues() {
@@ -26,9 +38,20 @@ final class TelegramMessageFormatterTests: XCTestCase {
         reading.acInputVoltage = 234.5
         let event = GridEvent(presence: .online, observedAt: Date(timeIntervalSince1970: 0), observedOutageDuration: 7500)
         let text = TelegramMessageFormatter.event(event, reading: reading)
-        XCTAssertTrue(text.contains("🟢 <b>AC input restored</b>"))
+        XCTAssertTrue(text.contains("⚡ <b>AC input restored</b>"))
         XCTAssertTrue(text.contains("Outage: <b>2 h 5 min</b>"))
         XCTAssertTrue(text.contains("234.5 V"))
         XCTAssertTrue(text.contains("To full: <b>≈"))
+    }
+    func testOutageDurationUncertainty() {
+        let reading = Reading(model: "AC70P", soc: 50)
+        let estimated = GridEvent(presence: .online, observedAt: Date(timeIntervalSince1970: 7500),
+                                  observedOutageDuration: 7500, outageDurationEstimated: true)
+        let unknown = GridEvent(presence: .online, observedAt: Date(timeIntervalSince1970: 7500),
+                                observedOutageDuration: nil)
+        XCTAssertTrue(TelegramMessageFormatter.event(estimated, reading: reading)
+            .contains("Outage: <b>≈ 2 h 5 min</b> <i>(monitoring gaps)</i>"))
+        XCTAssertTrue(TelegramMessageFormatter.event(unknown, reading: reading)
+            .contains("Outage: <b>Unknown</b> <i>(start not observed)</i>"))
     }
 }

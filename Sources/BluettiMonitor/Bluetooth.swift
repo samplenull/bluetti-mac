@@ -255,6 +255,16 @@ final class BLELink: NSObject, CBPeripheralDelegate {
         }
     }
 
+    /// The sole encrypted write enabled by this experiment. Never sends a
+    /// plaintext write, and never retries a write after a lost acknowledgement.
+    func writeAC70PChargingMode(_ mode: ChargingMode) async throws {
+        guard modelFromName(peripheral.name) == "AC70P",
+              session?.isReady == true, connected, writeChar != nil else {
+            throw BLEError("Charging-mode control requires a verified encrypted AC70P connection")
+        }
+        _ = try await exchange(.write(ChargingMode.register, value: Int(mode.rawValue)), timeout: 5)
+    }
+
     private func refuseWrite(_ cmd: Command) throws {
         if cmd.function == Command.write { throw BLEError("Encrypted stations are read-only in this version") }
     }

@@ -28,6 +28,25 @@ struct NotificationSettingsView: View {
     }
 
     var body: some View {
+        Section("macOS") {
+            Toggle("macOS notifications", isOn: Binding(
+                get: { service.nativeEnabled },
+                set: { service.setNativeEnabled($0) }
+            ))
+            .toggleStyle(.switch)
+            .disabled(service.nativeRequesting)
+            Button("Send Test Notification") {
+                service.testNative(reading: model.reading, stale: model.isStale)
+            }
+            .disabled(!service.nativeEnabled || service.nativeRequesting)
+            if service.nativeRequesting { ProgressView().controlSize(.small) }
+            if !service.nativeStatus.isEmpty {
+                Text(service.nativeStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Choose which events appear on this Mac in the table below.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+
         Section("Telegram") {
             Toggle("Telegram notifications", isOn: $config.enabled)
                 .disabled(!hasConnection || editing != nil)
@@ -67,8 +86,7 @@ struct NotificationSettingsView: View {
             config = service.config
             savedToken = service.hasSavedToken()
             showGuide = !hasConnection
-            if !hasConnection { begin(savedToken ? .chat : .bot) }
-            else if config.botUsername == nil { verifySavedBot() }
+            if hasConnection && config.botUsername == nil { verifySavedBot() }
         }
 
         Section {
@@ -93,16 +111,74 @@ struct NotificationSettingsView: View {
             }
         }
 
-        Section {
-            Toggle("AC input lost", isOn: $config.notifyLost)
-            Toggle("AC input restored", isOn: $config.notifyRestored)
-            Stepper(value: $config.confirmation, in: 5...120, step: 5) {
-                Text("Confirmation: \(Int(config.confirmation)) s")
+        Section("Events") {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                GridRow {
+                    Text("Event")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Telegram").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .gridColumnAlignment(.center)
+                    Text("macOS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .gridColumnAlignment(.center)
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    eventLabel("AC input lost", symbol: "bolt.slash.fill", tint: .flowRed)
+                    eventCheckbox("AC input lost, Telegram", $config.notifyLost)
+                    eventCheckbox("AC input lost, macOS", localRoute(\.lost))
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    eventLabel("AC input restored", symbol: "bolt.fill", tint: .flowGreen)
+                    eventCheckbox("AC input restored, Telegram", $config.notifyRestored)
+                    eventCheckbox("AC input restored, macOS", localRoute(\.restored))
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    eventLabel("Low battery warning", symbol: "battery.25percent", tint: .orange)
+                    eventCheckbox("Low battery warning, Telegram", Binding(
+                        get: { config.warningEnabled }, set: { config.batteryWarningEnabled = $0 }))
+                    eventCheckbox("Low battery warning, macOS", localRoute(\.warning))
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    eventLabel("Critical battery alert", symbol: "battery.0percent", tint: .flowRed)
+                    eventCheckbox("Critical battery alert, Telegram", Binding(
+                        get: { config.criticalEnabled }, set: { config.batteryCriticalEnabled = $0 }))
+                    eventCheckbox("Critical battery alert, macOS", localRoute(\.critical))
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    eventLabel("Battery fully charged", symbol: "battery.100percent", tint: .flowGreen)
+                    eventCheckbox("Battery fully charged, Telegram", Binding(
+                        get: { config.fullEnabled }, set: { config.notifyFull = $0 }))
+                    eventCheckbox("Battery fully charged, macOS", localRoute(\.full))
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .disabled(working || editing != nil)
+
+        Section {
+            SettingsStepper("AC input confirmation", value: $config.confirmation,
+                            in: 5...120, step: 5, display: "\(Int(config.confirmation)) s")
+            SettingsStepper("Low battery warning",
+                            value: Binding(get: { config.warningPercent },
+                                           set: { config.batteryWarningPercent = $0 }),
+                            in: max(5, config.criticalPercent + 1)...95,
+                            display: "\(config.warningPercent)%")
+            SettingsStepper("Critical battery alert",
+                            value: Binding(get: { config.criticalPercent },
+                                           set: { config.batteryCriticalPercent = $0 }),
+                            in: 1...min(90, config.warningPercent - 1),
+                            display: "\(config.criticalPercent)%")
         } header: {
-            Text("Events")
+            Text("Thresholds")
         } footer: {
-            Text("Requires valid voltage readings. Missing BLE data is not an outage. The first confirmed state is silent.")
+            Text("Battery warnings are sent only while discharging. Full charge alerts are sent when the battery reaches 100%.")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(working || editing != nil)
 
@@ -134,6 +210,37 @@ struct NotificationSettingsView: View {
                 } catch { report(error) }
             }
         }
+    }
+
+    private func eventLabel(_ title: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func eventCheckbox(_ title: String, _ selection: Binding<Bool>) -> some View {
+        Toggle(title, isOn: selection)
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .accessibilityLabel(title)
+    }
+
+    private func localRoute(_ keyPath: WritableKeyPath<NotificationRoutes, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { config.localRoutes[keyPath: keyPath] },
+            set: { enabled in
+                var routes = config.localRoutes
+                routes[keyPath: keyPath] = enabled
+                config.nativeRoutes = routes
+            }
+        )
     }
 
     @ViewBuilder
@@ -253,8 +360,8 @@ struct NotificationSettingsView: View {
             savedToken = service.hasSavedToken()
             cancel()
             showGuide = !hasConnection
-            result = config.enabled ? "Settings saved. Notifications enabled." :
-                "Settings saved. Enable notifications and save settings to receive events."
+            result = config.enabled || service.nativeEnabled ? "Settings saved. Notifications enabled." :
+                "Settings saved. Enable a notification channel to receive events."
         } catch { report(error) }
     }
 

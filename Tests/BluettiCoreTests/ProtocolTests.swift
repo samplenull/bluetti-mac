@@ -17,6 +17,24 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(Command.read(36, count: 8).responseSize, 21)
     }
 
+    func testChargingModeAndWriteAcknowledgement() throws {
+        var reading = Reading(model: "AC70P")
+        XCTAssertNil(reading.chargingMode)
+        for (raw, mode) in [(UInt16(0), ChargingMode.standard), (1, .silent), (2, .turbo)] {
+            reading.chargingModeRaw = raw
+            XCTAssertEqual(reading.chargingMode, mode)
+            let command = Command.write(ChargingMode.register, value: Int(raw))
+            XCTAssertEqual(try command.payload(of: command.bytes), [0, UInt8(raw)])
+            XCTAssertThrowsError(try command.payload(of: Command.write(2021, value: Int(raw)).bytes))
+            XCTAssertThrowsError(try command.payload(of: Command.write(2020, value: Int(raw) + 1).bytes))
+        }
+        reading.chargingModeRaw = 65535
+        XCTAssertNil(reading.chargingMode)
+        reading.model = "AC70"
+        reading.chargingModeRaw = 0
+        XCTAssertNil(reading.chargingMode)
+    }
+
     func testProfiles() {
         let ac200 = DeviceProfile(model: "AC200PL")!
         XCTAssertEqual(ac200.protocolVersion, 1)

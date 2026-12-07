@@ -182,6 +182,8 @@ struct MenuState: Equatable {
     var stale: Bool
     var connected: Bool
     var busy: Bool
+    var adaptiveEnabled: Bool
+    var adaptiveStatus: String
     var animate: Bool
     var chart: ChartData
     var voltageChart: ChartData
@@ -235,6 +237,8 @@ struct MenuView: View {
             stale: model.isStale,
             connected: model.connected,
             busy: model.busy,
+            adaptiveEnabled: model.adaptiveEnabled,
+            adaptiveStatus: model.adaptiveStatus,
             animate: visible,
             chart: model.chartData(range: model.chartRange),
             voltageChart: model.chartData(range: model.voltageChartRange),
@@ -268,6 +272,9 @@ private struct MenuContent: View, Equatable {
                              liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
                              maxGap: state.voltageGap,
                              lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
+            if state.reading?.model == "AC70P" {
+                chargingModeControl
+            }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
@@ -334,6 +341,54 @@ private struct MenuContent: View, Equatable {
         .font(.callout)
     }
 
+    private var chargingModeControl: some View {
+        let current = state.stale || !state.connected ? nil : state.reading?.chargingMode
+        let unavailable = current == nil || state.busy
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Charging mode").font(.subheadline.weight(.semibold))
+                Spacer()
+                if state.busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(state.adaptiveEnabled
+                         ? "Adaptive · \(current?.title ?? "Unavailable")"
+                         : (current?.title ?? "Unavailable"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if state.adaptiveEnabled || state.adaptiveStatus.hasPrefix("Stopped") {
+                Text(state.adaptiveStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            HStack(spacing: 6) {
+                ForEach([ChargingMode.silent, .standard, .turbo], id: \.rawValue) { mode in
+                    chargingModeTile(
+                        title: mode.title,
+                        symbol: mode == .silent ? "moon.stars.fill" : mode == .standard ? "bolt.circle.fill" : "bolt.fill",
+                        tint: mode == .silent ? .blue : mode == .standard ? .flowGreen : .orange,
+                        selected: current == mode && !state.adaptiveEnabled
+                    ) {
+                        model.setChargingMode(mode)
+                    }
+                    .disabled(unavailable)
+                }
+                chargingModeTile(title: "Adaptive", symbol: "slider.horizontal.3", tint: .purple, selected: state.adaptiveEnabled) {
+                    if state.adaptiveEnabled { model.disableAdaptive() }
+                    else { model.enableAdaptive() }
+                }
+                .disabled(!state.adaptiveEnabled && unavailable)
+                .help(state.adaptiveEnabled ? "Stop adaptive charging" : "Enable adaptive charging policy")
+            }
+        }
+    }
+
+    private func chargingModeTile(title: String, symbol: String, tint: Color, selected: Bool,
+                                  action: @escaping () -> Void) -> some View {
+        ChargingModeTile(title: title, symbol: symbol, tint: tint, selected: selected, action: action)
+    }
+
     private var outputs: some View {
         VStack(spacing: 8) {
             ForEach([Output.ac, .dc], id: \.self) { output in
@@ -374,5 +429,52 @@ private struct MenuContent: View, Equatable {
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
+    }
+}
+
+private struct ChargingModeTile: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
+
+    private var highlighted: Bool { selected || (hovered && isEnabled) }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(height: 28)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(highlighted ? tint : Color.secondary)
+                    .lineLimit(1)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(selected ? tint : Color.secondary)
+                    .opacity(selected ? 1 : 0.25)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(tint.opacity(selected ? 0.17 : highlighted ? 0.10 : 0.035),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(tint.opacity(selected ? 1 : highlighted ? 0.55 : 0.18),
+                                  lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: highlighted)
+        .accessibilityLabel(title)
+        .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 }

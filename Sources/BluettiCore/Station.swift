@@ -15,12 +15,31 @@ public enum Eta: Equatable, Sendable {
     case charged
 }
 
+/// AC70P register 2020. All three modes verified on the fork author's AC70P.
+public enum ChargingMode: UInt16, CaseIterable, Sendable {
+    case standard = 0
+    case silent = 1
+    case turbo = 2
+
+    public static let register = 2020
+
+    public var title: String {
+        switch self {
+        case .standard: return "Standard"
+        case .silent: return "Silent"
+        case .turbo: return "Turbo"
+        }
+    }
+}
+
 public struct Reading: Equatable, Sendable {
     public var model: String
     public var updated: Date
     public var soc: Double?
     public var acIn: Double?
     public var acInputVoltage: Double? = nil
+    /// Raw AC70P register 2020; preserve unknown firmware values.
+    public var chargingModeRaw: UInt16? = nil
     public var dcIn: Double?
     public var acOut: Double?
     public var dcOut: Double?
@@ -28,6 +47,11 @@ public struct Reading: Equatable, Sendable {
     public var dcOn: Bool?
     public var acMode: String?
     public var canSwitch: Set<Output>
+
+    public var chargingMode: ChargingMode? {
+        guard model == "AC70P", let chargingModeRaw else { return nil }
+        return ChargingMode(rawValue: chargingModeRaw)
+    }
 
     public var totalIn: Double { (acIn ?? 0) + (dcIn ?? 0) }
     public var totalOut: Double { (acOut ?? 0) + (dcOut ?? 0) }

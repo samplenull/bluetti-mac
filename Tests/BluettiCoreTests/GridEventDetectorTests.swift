@@ -23,6 +23,7 @@ final class GridEventDetectorTests: XCTestCase {
         let restored = sample(&d, 180, 27)
         XCTAssertEqual(restored?.presence, .online)
         XCTAssertEqual(restored?.observedOutageDuration, 12)
+        XCTAssertEqual(restored?.outageDurationEstimated, false)
         XCTAssertNil(sample(&d, 235, 30))
     }
 
@@ -39,14 +40,15 @@ final class GridEventDetectorTests: XCTestCase {
         XCTAssertEqual(sample(&d, 0, 46)?.presence, .offline)
     }
 
-    func testRestartKeepsBaselineButNotDuration() {
+    func testRestartKeepsOutageStartAsEstimate() {
         var d = GridEventDetector(snapshot: .init(confirmed: .offline,
                     outageStartedAt: Date(timeIntervalSince1970: 0)))
         XCTAssertNil(sample(&d, 240, 60))
         XCTAssertNil(sample(&d, 240, 63))
         let event = sample(&d, 240, 66)
         XCTAssertEqual(event?.presence, .online)
-        XCTAssertNil(event?.observedOutageDuration)
+        XCTAssertEqual(event?.observedOutageDuration, 60)
+        XCTAssertEqual(event?.outageDurationEstimated, true)
     }
 
     func testInitialOfflineIsSilentAndDurationUnknown() {
@@ -60,7 +62,7 @@ final class GridEventDetectorTests: XCTestCase {
         XCTAssertNil(event?.observedOutageDuration)
     }
 
-    func testMissingDuringOutageInvalidatesDuration() {
+    func testMissingDuringOutagePreservesEstimatedDuration() {
         var d = GridEventDetector()
         for t in [0.0, 3, 6] { _ = sample(&d, 235, t) }
         for t in [9.0, 12, 15] { _ = sample(&d, 0, t) }
@@ -70,6 +72,24 @@ final class GridEventDetectorTests: XCTestCase {
         XCTAssertNil(sample(&d, 240, 33))
         let event = sample(&d, 240, 36)
         XCTAssertEqual(event?.presence, .online)
-        XCTAssertNil(event?.observedOutageDuration)
+        XCTAssertEqual(event?.observedOutageDuration, 21)
+        XCTAssertEqual(event?.outageDurationEstimated, true)
+    }
+    func testGapBeforeLossStillRecordsObservedStart() {
+        var d = GridEventDetector()
+        for t in [0.0, 3, 6] { _ = sample(&d, 235, t) }
+        for t in [30.0, 33, 36] { _ = sample(&d, 0, t) }
+        XCTAssertEqual(d.snapshot.outageStartedAt, Date(timeIntervalSince1970: 30))
+        for t in [39.0, 42] { XCTAssertNil(sample(&d, 240, t)) }
+        let event = sample(&d, 240, 45)
+        XCTAssertEqual(event?.observedOutageDuration, 9)
+        XCTAssertEqual(event?.outageDurationEstimated, true)
+        XCTAssertNil(d.snapshot.outageStartedAt)
+        XCTAssertNil(d.snapshot.outageInterrupted)
+        for t in [48.0, 51, 54] { _ = sample(&d, 0, t) }
+        for t in [57.0, 60] { XCTAssertNil(sample(&d, 240, t)) }
+        let next = sample(&d, 240, 63)
+        XCTAssertEqual(next?.observedOutageDuration, 9)
+        XCTAssertEqual(next?.outageDurationEstimated, false)
     }
 }

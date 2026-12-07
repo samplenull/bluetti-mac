@@ -38,6 +38,15 @@ final class AppModel: ObservableObject {
     @Published var chartRange: Double { didSet { save("chartRange", chartRange) } }
     @Published var voltageChartRange: Double { didSet { save("voltageChartRange", voltageChartRange) } }
 
+    @Published var adaptivePolicy = AdaptiveChargingPolicy() {
+        didSet {
+            if let data = try? JSONEncoder().encode(adaptivePolicy) { save("adaptiveChargingPolicy", data) }
+            if adaptiveEnabled { monitor?.setAdaptivePolicy(adaptivePolicy) }
+        }
+    }
+    @Published private(set) var adaptiveEnabled = false
+    @Published private(set) var adaptiveStatus = "Off"
+
     // MARK: State
 
     @Published private(set) var reading: Reading?
@@ -121,6 +130,10 @@ final class AppModel: ObservableObject {
         chartRange = d.double(forKey: "chartRange")
         voltageChartRange = d.double(forKey: "voltageChartRange")
 
+        if let data = d.data(forKey: "adaptiveChargingPolicy"),
+           let saved = try? JSONDecoder().decode(AdaptiveChargingPolicy.self, from: data), saved.isValid {
+            adaptivePolicy = saved
+        }
         loadHistory()
         history.setDevice(deviceID)
         startMonitor()
@@ -162,7 +175,8 @@ final class AppModel: ObservableObject {
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
                              output: reading.totalOut, soc: reading.soc ?? 0,
                              acInputVoltage: reading.acInputVoltage)
-            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval)
+            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval,
+                                               activity: self.batteryActivity)
             self.loadPicture() // no-op unless the model became known
         }
         monitor.onError = { [weak self, weak monitor] message in
@@ -171,6 +185,15 @@ final class AppModel: ObservableObject {
             if self.connected { self.connected = false }
             if self.error != message { self.error = message }
             self.telegramNotifications.interrupt()
+        }
+        monitor.onAdaptiveStatus = { [weak self, weak monitor] status in
+            guard let self, let monitor, monitor === self.monitor, self.adaptiveEnabled else { return }
+            if self.adaptiveStatus != status { self.adaptiveStatus = status }
+        }
+        monitor.onAdaptiveFailure = { [weak self, weak monitor] message in
+            guard let self, let monitor, monitor === self.monitor else { return }
+            self.adaptiveEnabled = false
+            self.adaptiveStatus = "Stopped · \(message)"
         }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
@@ -191,6 +214,7 @@ final class AppModel: ObservableObject {
     /// Several settings usually change together (id + model), so debounce.
     private func scheduleRestart() {
         guard !keepMonitor else { return }
+        if adaptiveEnabled { disableAdaptive() }
         restartTask?.cancel()
         restartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
@@ -240,6 +264,47 @@ final class AppModel: ObservableObject {
                 if !ok { showAlert("The power station did not confirm switching \(name) \(on ? "on" : "off").") }
             } catch {
                 showAlert("Could not switch the \(name) output: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    var canEnableAdaptive: Bool {
+        guard !busy, !adaptiveEnabled, connected, let reading,
+              reading.model == "AC70P", reading.chargingMode != nil,
+              Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
+              adaptivePolicy.isValid, monitor != nil else { return false }
+        return true
+    }
+
+    func enableAdaptive() {
+        guard canEnableAdaptive, let monitor else { return }
+        adaptiveEnabled = true
+        adaptiveStatus = "Waiting for fresh grid data"
+        monitor.setAdaptivePolicy(adaptivePolicy)
+    }
+
+    func disableAdaptive() {
+        monitor?.setAdaptivePolicy(nil)
+        adaptiveEnabled = false
+        adaptiveStatus = "Off"
+    }
+
+    func setChargingMode(_ mode: ChargingMode) {
+        guard let monitor, !busy, connected, let reading,
+              reading.model == "AC70P", reading.chargingMode != nil,
+              Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
+              adaptiveEnabled || reading.chargingMode != mode else { return }
+        disableAdaptive()
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            guard self.monitor === monitor else { return }
+            do {
+                try await monitor.setChargingMode(mode)
+            } catch {
+                if self.monitor === monitor {
+                    showAlert("Could not confirm charging mode \(mode.title): \(error.localizedDescription)")
+                }
             }
         }
     }
