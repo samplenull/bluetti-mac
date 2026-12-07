@@ -1,0 +1,41 @@
+import Foundation
+
+public enum BatteryAlertLevel: String, Codable, Equatable, Sendable {
+    case warning, critical
+
+    public var title: String {
+        self == .warning ? "Low battery" : "Critical battery"
+    }
+}
+
+/// Latches are persisted per station so reconnecting or restarting does not
+/// repeat an alert. Recovery above each threshold by 5 points rearms it.
+public struct BatteryAlertDetector: Sendable {
+    public struct Snapshot: Codable, Equatable, Sendable {
+        public var warned = false
+        public var critical = false
+        public init() {}
+    }
+
+    public private(set) var snapshot: Snapshot
+    public init(snapshot: Snapshot = Snapshot()) { self.snapshot = snapshot }
+
+    public mutating func observe(soc: Double?, activity: MenuBatteryActivity,
+                                 warning: Int, critical: Int) -> BatteryAlertLevel? {
+        guard (5...95).contains(warning), (1...90).contains(critical),
+              critical < warning, let soc, soc.isFinite, (0...100).contains(soc) else { return nil }
+        if soc >= Double(warning + 5) { snapshot.warned = false }
+        if soc >= Double(critical + 5) { snapshot.critical = false }
+        guard activity == .discharging else { return nil }
+        if soc <= Double(critical), !snapshot.critical {
+            snapshot.critical = true
+            snapshot.warned = true
+            return .critical
+        }
+        if soc <= Double(warning), !snapshot.warned {
+            snapshot.warned = true
+            return .warning
+        }
+        return nil
+    }
+}
