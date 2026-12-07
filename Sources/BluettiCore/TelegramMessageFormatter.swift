@@ -42,6 +42,30 @@ public enum TelegramMessageFormatter {
         return lines.joined(separator: "\n")
     }
 
+    public static func battery(_ level: BatteryAlertLevel, reading: Reading) -> String {
+        let icon = level == .critical ? "🔴" : "🟠"
+        var lines = ["\(icon) <b>\(escape(level.title))</b>",
+                     "<i>\(escape("Bluetti " + reading.model))</i>", ""]
+        lines.append("Discharging")
+        lines.append(contentsOf: details(reading))
+        lines.append("")
+        lines.append("<i>Observed · \(escape(timestamp(reading.updated)))</i>")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Reuse the same event details for native notifications without Telegram HTML.
+    public static func nativeBody(_ html: String) -> String {
+        let body = html.split(separator: "\n", omittingEmptySubsequences: false).dropFirst().joined(separator: "\n")
+        return body.replacingOccurrences(of: "<b>", with: "")
+            .replacingOccurrences(of: "</b>", with: "")
+            .replacingOccurrences(of: "<i>", with: "")
+            .replacingOccurrences(of: "</i>", with: "")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func gridLine(_ voltage: Double?, showIcon: Bool = true) -> String {
         guard let voltage, voltage.isFinite, voltage >= 0 else {
             return (showIcon ? "⚪ " : "") + "AC input: <b>Unknown</b>"
