@@ -63,6 +63,8 @@ final class StationMonitor {
     private var failures = 0
     private var voltageProbeRetryAt = Date.distantPast
     private static let voltageProbeRetryDelay: TimeInterval = 30
+    private var chargingModeProbeRetryAt = Date.distantPast
+    private var lastChargingModeRaw: UInt16?
     private var wake = false
     private var stopped = false
     /// The sleep between polls; cancelled to wake the loop early.
@@ -187,6 +189,27 @@ final class StationMonitor {
                 voltageProbeRetryAt = Date().addingTimeInterval(Self.voltageProbeRetryDelay)
                 NSLog("[VOLTAGE-PROBE] retry in %.0f s: %@", Self.voltageProbeRetryDelay, error.localizedDescription)
                 // Do not reuse a link that might still deliver a late probe response.
+                dropLink()
+            }
+        }
+        // Experimental AC70P control register: read only, isolated from core
+        // telemetry and the voltage probe. Never reuse a link after a failed request.
+        if profile.model == "AC70P", self.link === link, link.connected,
+           Date() >= chargingModeProbeRetryAt {
+            do {
+                let payload = try await link.request(.read(2020, count: 1))
+                guard payload.count == 2 else { throw BLEError("Invalid charging-mode response length") }
+                let raw = (UInt16(payload[0]) << 8) | UInt16(payload[1])
+                reading.chargingModeRaw = raw
+                if lastChargingModeRaw != raw {
+                    NSLog("[CHARGE-MODE-PROBE] register 2020 = %d (0x%04X), AC input %@",
+                          Int(raw), Int(raw), formatPower(reading.acIn))
+                    lastChargingModeRaw = raw
+                }
+            } catch {
+                chargingModeProbeRetryAt = Date().addingTimeInterval(30)
+                lastChargingModeRaw = nil
+                NSLog("[CHARGE-MODE-PROBE] retry in 30 s: %@", error.localizedDescription)
                 dropLink()
             }
         }
