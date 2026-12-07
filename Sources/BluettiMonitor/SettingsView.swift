@@ -146,22 +146,15 @@ struct SettingsView: View {
             }
         }
         Section("Grid voltage") {
-            Stepper(value: $model.adaptivePolicy.turboStartVoltage,
-                    in: (model.adaptivePolicy.turboExitVoltage + 5)...245) {
-                Text("Start Turbo at or above \(model.adaptivePolicy.turboStartVoltage) V")
+            Stepper(value: $model.adaptivePolicy.minimumTurboVoltage, in: 160...245) {
+                Text("Minimum voltage for Turbo: \(model.adaptivePolicy.minimumTurboVoltage) V")
             }
-            Stepper(value: $model.adaptivePolicy.turboExitVoltage,
-                    in: (model.adaptivePolicy.silentBelowVoltage + 5)...min(230, model.adaptivePolicy.turboStartVoltage - 5)) {
-                Text("Exit Turbo below \(model.adaptivePolicy.turboExitVoltage) V")
+            Stepper(value: $model.adaptivePolicy.stableSeconds, in: 10...600, step: 10) {
+                Text("Wait before enabling Turbo: \(model.adaptivePolicy.stableSeconds) s")
             }
-            Stepper(value: $model.adaptivePolicy.silentBelowVoltage,
-                    in: 160...min(225, model.adaptivePolicy.turboExitVoltage - 5)) {
-                Text("Use Silent below \(model.adaptivePolicy.silentBelowVoltage) V")
-            }
-            Stepper(value: $model.adaptivePolicy.stableSeconds, in: 30...600, step: 30) {
-                Text("Stable voltage for \(model.adaptivePolicy.stableSeconds) s")
-            }
-            Text("Increasing charging power requires continuous readings, voltage variation no more than 10 V and an update interval of 10 s or less. Silent recovery uses a 5 V margin. Turbo exits above 253 V.")
+            Text("Turbo requires voltage at or above the minimum for the entire waiting period. Below the minimum, return to Standard immediately. Adaptive uses Standard and Turbo only; Silent is manual.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("An update interval of 10 s or less is required to enable Turbo automatically.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Section {
