@@ -9,11 +9,22 @@ struct TelegramConfig: Codable, Equatable {
     var notifyLost = true
     var notifyRestored = true
     var confirmation: Double = 15
+    // Optional for compatibility with notification settings saved by 1.2.0.
+    var batteryWarningEnabled: Bool? = true
+    var batteryCriticalEnabled: Bool? = true
+    var batteryWarningPercent: Int? = 30
+    var batteryCriticalPercent: Int? = 10
+
+    var warningEnabled: Bool { batteryWarningEnabled ?? true }
+    var criticalEnabled: Bool { batteryCriticalEnabled ?? true }
+    var warningPercent: Int { batteryWarningPercent ?? 30 }
+    var criticalPercent: Int { batteryCriticalPercent ?? 10 }
 }
 
 private struct PendingTelegramMessage: Codable {
     var id = UUID()
-    let presence: GridPresence
+    var presence: GridPresence? = nil
+    var batteryLevel: BatteryAlertLevel? = nil
     let text: String
     // Optional for compatibility with queued plain-text messages from older builds.
     var parseMode: String? = nil
@@ -24,6 +35,8 @@ private struct NotificationStore: Codable {
     var stationID = ""
     var snapshot = GridEventDetector.Snapshot()
     var queue: [PendingTelegramMessage] = []
+    var nativeEnabled: Bool? = false
+    var batterySnapshot: BatteryAlertDetector.Snapshot? = nil
 }
 
 @MainActor
@@ -35,6 +48,10 @@ final class TelegramNotifications: ObservableObject {
     private let defaults: UserDefaults
     private static let storageKey = "telegramNotificationState.v1"
     private var detector: GridEventDetector
+    private var batteryDetector: BatteryAlertDetector
+    private let native = NativeNotifications()
+    @Published private(set) var nativeRequesting = false
+    @Published private(set) var nativeStatus = ""
     private var cachedToken: String?
     private var nextAttempt = Date.distantPast
     private var failures = 0
@@ -42,12 +59,15 @@ final class TelegramNotifications: ObservableObject {
     var config: TelegramConfig { store.config }
     var pendingCount: Int { store.queue.count }
     var confirmed: GridPresence? { store.snapshot.confirmed }
+    var nativeEnabled: Bool { store.nativeEnabled ?? false }
+    private var anyEnabled: Bool { config.enabled || nativeEnabled }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = defaults.data(forKey: Self.storageKey)
             .flatMap { try? JSONDecoder().decode(NotificationStore.self, from: $0) } ?? NotificationStore()
         detector = GridEventDetector(snapshot: saved.snapshot)
+        batteryDetector = BatteryAlertDetector(snapshot: saved.batterySnapshot ?? .init())
         var initial = saved
         initial.snapshot = detector.snapshot
         store = initial
@@ -101,6 +121,8 @@ final class TelegramNotifications: ObservableObject {
         var config = proposed
         config.chatID = config.chatID.trimmingCharacters(in: .whitespacesAndNewlines)
         config.confirmation = min(120, max(5, config.confirmation))
+        config.batteryWarningPercent = min(95, max(5, config.warningPercent))
+        config.batteryCriticalPercent = min(config.warningPercent - 1, max(1, config.criticalPercent))
         let draft = draftToken.trimmingCharacters(in: .whitespacesAndNewlines)
         if config.enabled || !config.chatID.isEmpty {
             config.chatID = String(try TelegramAPI.chatID(config.chatID))
@@ -110,20 +132,34 @@ final class TelegramNotifications: ObservableObject {
             try TelegramKeychain.write(draft)
             cachedToken = draft
         }
-        let reset = !config.enabled || !store.config.enabled ||
+        let resetQueue = !config.enabled || !store.config.enabled ||
             config.chatID != store.config.chatID || !draft.isEmpty
+        let thresholdsChanged = config.warningPercent != store.config.warningPercent ||
+            config.criticalPercent != store.config.criticalPercent
         var next = store
-        if reset {
+        if !nativeEnabled && (!config.enabled || !store.config.enabled) {
             detector = GridEventDetector()
+            batteryDetector = BatteryAlertDetector()
             next.stationID = ""
+        } else if config.confirmation != store.config.confirmation {
+            detector.interrupt()
+        }
+        if thresholdsChanged { batteryDetector = BatteryAlertDetector() }
+        if resetQueue {
             next.queue.removeAll()
         } else {
-            if config.confirmation != store.config.confirmation { detector.interrupt() }
             next.queue.removeAll { item in
-                item.presence == .offline ? !config.notifyLost : !config.notifyRestored
+                if let level = item.batteryLevel {
+                    return thresholdsChanged || (level == .warning ? !config.warningEnabled : !config.criticalEnabled)
+                }
+                if let presence = item.presence {
+                    return presence == .offline ? !config.notifyLost : !config.notifyRestored
+                }
+                return true
             }
         }
         next.snapshot = detector.snapshot
+        next.batterySnapshot = batteryDetector.snapshot
         next.config = config
         store = next
         persist()
@@ -134,49 +170,119 @@ final class TelegramNotifications: ObservableObject {
         guard !sending else { throw TelegramFailure.deliveryInProgress }
         try TelegramKeychain.remove()
         cachedToken = nil
-        detector = GridEventDetector()
-        store = NotificationStore()
+        // Removing Telegram credentials must not disable local notifications.
+        var next = store
+        next.config.enabled = false
+        next.config.chatID = ""
+        next.config.botUsername = nil
+        next.queue.removeAll()
+        if !nativeEnabled {
+            detector = GridEventDetector()
+            batteryDetector = BatteryAlertDetector()
+            next.stationID = ""
+            next.snapshot = detector.snapshot
+            next.batterySnapshot = batteryDetector.snapshot
+        }
+        store = next
         persist()
         retry()
     }
 
+    func setNativeEnabled(_ enabled: Bool) {
+        guard !nativeRequesting else { return }
+        if !enabled {
+            store.nativeEnabled = false
+            nativeStatus = ""
+            persist()
+            return
+        }
+        nativeRequesting = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.nativeRequesting = false }
+            do {
+                let granted = try await self.native.requestPermission()
+                self.store.nativeEnabled = granted
+                self.nativeStatus = granted ? "" : "Allow Bluetti Monitor notifications in System Settings."
+                self.persist()
+            } catch {
+                self.nativeStatus = "Could not request notification permission: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func testNative(reading: Reading?, stale: Bool) {
+        guard nativeEnabled else { return }
+        sendNative(title: "Station status · Test", html: TelegramMessageFormatter.status(reading: reading, stale: stale))
+    }
+
+    private func sendNative(title: String, html: String) {
+        guard nativeEnabled else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.nativeEnabled else { return }
+            do {
+                try await self.native.send(title: title, body: TelegramMessageFormatter.nativeBody(html))
+                self.nativeStatus = ""
+            } catch {
+                self.nativeStatus = "macOS notification failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
     func interrupt() {
-        guard config.enabled else { return }
+        guard anyEnabled else { return }
         detector.interrupt()
         updateSnapshot()
     }
 
     private func updateSnapshot() {
-        if store.snapshot != detector.snapshot {
+        if store.snapshot != detector.snapshot || store.batterySnapshot != batteryDetector.snapshot {
             store.snapshot = detector.snapshot
+            store.batterySnapshot = batteryDetector.snapshot
             persist()
         }
     }
 
-    func observe(_ reading: Reading, stationID: String, interval: Double) {
-        guard config.enabled, !stationID.isEmpty else { return }
+    private func enqueue(_ item: PendingTelegramMessage) {
+        guard config.enabled else { return }
+        var next = store
+        if next.queue.count >= 100 { next.queue.remove(at: sending ? 1 : 0) }
+        next.queue.append(item)
+        next.snapshot = detector.snapshot
+        next.batterySnapshot = batteryDetector.snapshot
+        store = next
+        persist()
+    }
+
+    func observe(_ reading: Reading, stationID: String, interval: Double, activity: MenuBatteryActivity) {
+        guard anyEnabled, !stationID.isEmpty else { return }
         if store.stationID != stationID {
             detector = GridEventDetector()
+            batteryDetector = BatteryAlertDetector()
             store.stationID = stationID
             store.snapshot = detector.snapshot
+            store.batterySnapshot = batteryDetector.snapshot
             persist()
         }
         let event = detector.observe(voltage: reading.acInputVoltage, at: reading.updated,
                                      confirmation: config.confirmation,
                                      maxGap: max(10, interval * 3))
         if let event, (event.presence == .offline ? config.notifyLost : config.notifyRestored) {
-            let item = PendingTelegramMessage(presence: event.presence,
-                                              text: TelegramMessageFormatter.event(event, reading: reading),
-                                              parseMode: "HTML")
-            var next = store
-            if next.queue.count >= 100 { next.queue.remove(at: sending ? 1 : 0) }
-            next.queue.append(item)
-            next.snapshot = detector.snapshot
-            store = next
-            persist()
-        } else {
-            updateSnapshot()
+            let html = TelegramMessageFormatter.event(event, reading: reading)
+            enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
+            sendNative(title: event.presence == .offline ? "AC input lost" : "AC input restored", html: html)
         }
+        // Missing power telemetry cannot establish discharging.
+        let powerValid = [reading.acIn, reading.acOut].allSatisfy { $0?.isFinite == true } &&
+            [reading.dcIn, reading.dcOut].allSatisfy { $0?.isFinite != false }
+        let level = batteryDetector.observe(soc: reading.soc, activity: powerValid ? activity : .idle,
+                                           warning: config.warningPercent, critical: config.criticalPercent)
+        if let level, (level == .warning ? config.warningEnabled : config.criticalEnabled) {
+            let html = TelegramMessageFormatter.battery(level, reading: reading)
+            enqueue(PendingTelegramMessage(batteryLevel: level, text: html, parseMode: "HTML"))
+            sendNative(title: level.title, html: html)
+        }
+        updateSnapshot()
         pump()
     }
 
