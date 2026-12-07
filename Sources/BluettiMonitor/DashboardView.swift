@@ -15,6 +15,9 @@ struct DashboardView: View {
                         Text(model.model.isEmpty ? "Bluetti" : "Bluetti \(model.model)")
                             .font(.largeTitle.bold())
                         Text(model.status).foregroundStyle(.secondary)
+                        if model.model == "AC70P" {
+                            chargingModeStatus
+                        }
                     }
                     Spacer()
                     Button { openSettings() } label: { Image(systemName: "gearshape") }
@@ -50,6 +53,33 @@ struct DashboardView: View {
         .windowVisible($visible)
         .onChange(of: visible, initial: true) { _, value in model.dashboardVisible = value }
         .onDisappear { model.dashboardVisible = false }
+    }
+
+    private var chargingModeStatus: some View {
+        let current = model.isStale ? nil : model.reading?.chargingMode
+        let color: Color = model.adaptiveEnabled ? .purple :
+            current == .silent ? .blue : current == .standard ? .flowGreen :
+            current == .turbo ? .orange : .secondary
+        let symbol = model.adaptiveEnabled ? "slider.horizontal.3" :
+            current == .silent ? "moon.stars.fill" :
+            current == .standard ? "bolt.circle.fill" : "bolt.fill"
+        return HStack(spacing: 8) {
+            Label(model.adaptiveEnabled
+                  ? "Adaptive · \(current?.title ?? "Unavailable")"
+                  : (current?.title ?? "Charging mode unavailable"), systemImage: symbol)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+            if model.adaptiveEnabled || model.adaptiveStatus.hasPrefix("Stopped") {
+                Text(model.adaptiveStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var currentETA: Eta? {
