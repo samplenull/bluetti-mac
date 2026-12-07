@@ -21,18 +21,19 @@ public struct BatteryAlertDetector: Sendable {
     public init(snapshot: Snapshot = Snapshot()) { self.snapshot = snapshot }
 
     public mutating func observe(soc: Double?, activity: MenuBatteryActivity,
-                                 warning: Int, critical: Int) -> BatteryAlertLevel? {
+                                 warning: Int, critical: Int,
+                                 warningEnabled: Bool = true, criticalEnabled: Bool = true) -> BatteryAlertLevel? {
         guard (5...95).contains(warning), (1...90).contains(critical),
               critical < warning, let soc, soc.isFinite, (0...100).contains(soc) else { return nil }
         if soc >= Double(warning + 5) { snapshot.warned = false }
         if soc >= Double(critical + 5) { snapshot.critical = false }
         guard activity == .discharging else { return nil }
-        if soc <= Double(critical), !snapshot.critical {
+        if criticalEnabled, soc <= Double(critical), !snapshot.critical {
             snapshot.critical = true
             snapshot.warned = true
             return .critical
         }
-        if soc <= Double(warning), !snapshot.warned {
+        if warningEnabled, soc <= Double(warning), !snapshot.warned {
             snapshot.warned = true
             return .warning
         }
