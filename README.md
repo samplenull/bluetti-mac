@@ -23,7 +23,7 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
-- **Optional Telegram notifications:** confirmed AC input loss/restoration, current-status test messages, Keychain token storage and queued delivery after connection failures.
+- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, test messages, Keychain token storage and queued Telegram delivery.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
 
@@ -87,6 +87,8 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 
 ## Telegram notifications
 
+Settings → Notifications also offers optional native macOS notifications with a separate test button. Both channels use the same enabled events and thresholds; local delivery works without Telegram or internet access. Low battery warning defaults to 30%, critical alert to 10%. Both are configurable and trigger only during estimated battery discharge. Each level rearms after charge recovers five percentage points above its threshold. A first observation at critical charge sends only the critical alert. The latches persist across app restarts and reconnects for the monitored station. Native notifications require macOS permission and are subject to system notification and Focus settings.
+
 Settings → Notifications includes a step-by-step setup guide. Telegram notifications are optional and require your own bot; no separate server is needed.
 
 1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, choose a display name and a unique username ending in `bot`, and copy the API token.
@@ -94,7 +96,7 @@ Settings → Notifications includes a step-by-step setup guide. Telegram notific
 3. Press **Start** in the bot's private chat and send any message. Back in the app, click **Detect Chat** and select your own chat with **Use**. Chat ID can also be entered manually.
 4. Click **Send Test** to receive the current station status, then **Save Connection**. Enable Telegram notifications, select your events and click **Save Settings**.
 
-The Telegram section shows the saved bot, Keychain status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old queue and resets the baseline. **Remove credentials** disables the integration and removes its token and queue.
+The Telegram section shows the saved bot, Keychain status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old Telegram queue. **Remove credentials** disables Telegram and removes its token and queue without disabling macOS notifications.
 
 Keep the bot token private. It is stored in macOS Keychain after saving.
 
