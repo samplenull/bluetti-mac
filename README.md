@@ -23,7 +23,7 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
-- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, test messages, Keychain token storage and queued Telegram delivery.
+- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, Keychain token storage and queued Telegram delivery.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
 
@@ -87,7 +87,7 @@ This is a monitoring tool, not a calibrated voltage meter, electrical protection
 
 ## Telegram notifications
 
-Settings → Notifications also offers optional native macOS notifications with a separate test button. Both channels use the same enabled events and thresholds; local delivery works without Telegram or internet access. Low battery warning defaults to 30%, critical alert to 10%. Both are configurable and trigger only during estimated battery discharge. Each level rearms after charge recovers five percentage points above its threshold. A first observation at critical charge sends only the critical alert. The latches persist across app restarts and reconnects for the monitored station. Native notifications require macOS permission and are subject to system notification and Focus settings.
+Settings → Notifications also offers optional native macOS notifications with a separate test button. The Events matrix lets you select Telegram, macOS, both, or neither for each event independently. Both channels share the battery thresholds, but delivery and battery-alert latches are independent. Local delivery works without Telegram or internet access. Low battery warning defaults to 30%, critical alert to 10%. Both are configurable and trigger only during estimated battery discharge. Each level rearms after charge recovers five percentage points above its threshold. A first observation at critical charge sends only the critical alert on a channel where both battery warnings are enabled. The full-charge event fires when the battery reaches 100%; the first reading at 100% is silent, and after a full charge it rearms at 95% or below. The latches persist across app restarts and reconnects for the monitored station. Native notifications require macOS permission and are subject to system notification and Focus settings.
 
 Settings → Notifications includes a step-by-step setup guide. Telegram notifications are optional and require your own bot; no separate server is needed.
 
