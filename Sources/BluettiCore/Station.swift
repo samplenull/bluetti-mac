@@ -15,8 +15,7 @@ public enum Eta: Equatable, Sendable {
     case charged
 }
 
-/// AC70P register 2020. Standard and Silent verified on hardware;
-/// Turbo follows the AC70 V2 mapping and is pending hardware verification.
+/// AC70P register 2020. All three modes verified on the fork author's AC70P.
 public enum ChargingMode: UInt16, CaseIterable, Sendable {
     case standard = 0
     case silent = 1
