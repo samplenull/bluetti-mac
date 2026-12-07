@@ -39,7 +39,9 @@ public struct BatteryAlertDetector: Sendable {
         if soc == 100 {
             let armed = snapshot.fullArmed == true
             snapshot.fullArmed = false
-            if armed, fullEnabled, activity != .discharging { return .full }
+            // SOC is authoritative for reaching full charge. External loads
+            // and estimated net battery activity must not suppress this event.
+            if armed, fullEnabled { return .full }
         } else if snapshot.fullArmed == nil || soc <= 95 {
             snapshot.fullArmed = true
         }
