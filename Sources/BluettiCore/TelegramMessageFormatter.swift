@@ -2,16 +2,44 @@ import Foundation
 
 /// Telegram's supported HTML subset. Dynamic text is escaped before insertion.
 public enum TelegramMessageFormatter {
+    // Semantic Unicode equivalents of the SF Symbols used in Settings.
+    // Keep notification titles consistent across Telegram and macOS.
+    private static func gridIcon(_ presence: GridPresence) -> String {
+        presence == .offline ? "🔌" : "⚡"
+    }
+
+    private static func gridTitle(_ presence: GridPresence) -> String {
+        presence == .offline ? "AC input lost" : "AC input restored"
+    }
+
+    private static func batteryIcon(_ level: BatteryAlertLevel) -> String {
+        switch level {
+        case .warning: return "🪫"
+        case .critical: return "⚠️"
+        case .full: return "🔋"
+        }
+    }
+
+    public static func nativeGridTitle(_ presence: GridPresence) -> String {
+        "\(gridIcon(presence)) \(gridTitle(presence))"
+    }
+
+    public static func nativeBatteryTitle(_ level: BatteryAlertLevel) -> String {
+        "\(batteryIcon(level)) \(level.title)"
+    }
+
+    public static let nativeStatusTitle = "📊 Station status · Test"
+
     public static func status(reading: Reading?, stale: Bool) -> String {
-        var lines = ["<b>Station status</b> · <i>Test</i>"]
+        var lines = ["📊 <b>Station status</b> · <i>Test</i>"]
         guard let reading else {
-            lines.append("⚪ Station data unavailable")
+            lines.append("Station data unavailable")
             return lines.joined(separator: "\n")
         }
         lines.append("<i>\(escape("Bluetti " + reading.model))</i>")
         lines.append("")
         if stale {
-            lines.append("⚪ Live data unavailable")
+            lines.append("Live data unavailable")
             lines.append("<i>Last reading · \(escape(timestamp(reading.updated)))</i>")
         } else {
             lines.append(gridLine(reading.acInputVoltage))
@@ -23,7 +51,7 @@ public enum TelegramMessageFormatter {
 
     public static func event(_ event: GridEvent, reading: Reading) -> String {
         let lost = event.presence == .offline
-        var lines = [lost ? "🔴 <b>AC input lost</b>" : "🟢 <b>AC input restored</b>",
+        var lines = ["\(gridIcon(event.presence)) <b>\(gridTitle(event.presence))</b>",
                      "<i>\(escape("Bluetti " + reading.model))</i>", ""]
         lines.append(gridLine(reading.acInputVoltage, showIcon: false))
         if !lost {
@@ -43,7 +71,7 @@ public enum TelegramMessageFormatter {
     }
 
     public static func battery(_ level: BatteryAlertLevel, reading: Reading) -> String {
-        let icon = level == .full ? "🟢" : level == .critical ? "🔴" : "🟠"
+        let icon = batteryIcon(level)
         var lines = ["\(icon) <b>\(escape(level.title))</b>",
                      "<i>\(escape("Bluetti " + reading.model))</i>", ""]
         if level != .full { lines.append("Discharging") }
@@ -68,11 +96,11 @@ public enum TelegramMessageFormatter {
 
     private static func gridLine(_ voltage: Double?, showIcon: Bool = true) -> String {
         guard let voltage, voltage.isFinite, voltage >= 0 else {
-            return (showIcon ? "⚪ " : "") + "AC input: <b>Unknown</b>"
+            return "AC input: <b>Unknown</b>"
         }
         let value = escape(String(format: "%.1f V", voltage))
         let state = voltage == 0 ? "Offline" : "Online"
-        let icon = voltage == 0 ? "🔴 " : "🟢 "
+        let icon = gridIcon(voltage == 0 ? .offline : .online) + " "
         return (showIcon ? icon : "") + "AC input: <b>\(state)</b> · \(value)"
     }
 
