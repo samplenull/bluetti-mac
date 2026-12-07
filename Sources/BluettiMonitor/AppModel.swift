@@ -38,6 +38,15 @@ final class AppModel: ObservableObject {
     @Published var chartRange: Double { didSet { save("chartRange", chartRange) } }
     @Published var voltageChartRange: Double { didSet { save("voltageChartRange", voltageChartRange) } }
 
+    @Published var adaptivePolicy = AdaptiveChargingPolicy() {
+        didSet {
+            if let data = try? JSONEncoder().encode(adaptivePolicy) { save("adaptiveChargingPolicy", data) }
+            if adaptiveEnabled { monitor?.setAdaptivePolicy(adaptivePolicy) }
+        }
+    }
+    @Published private(set) var adaptiveEnabled = false
+    @Published private(set) var adaptiveStatus = "Off"
+
     // MARK: State
 
     @Published private(set) var reading: Reading?
@@ -121,6 +130,10 @@ final class AppModel: ObservableObject {
         chartRange = d.double(forKey: "chartRange")
         voltageChartRange = d.double(forKey: "voltageChartRange")
 
+        if let data = d.data(forKey: "adaptiveChargingPolicy"),
+           let saved = try? JSONDecoder().decode(AdaptiveChargingPolicy.self, from: data), saved.isValid {
+            adaptivePolicy = saved
+        }
         loadHistory()
         history.setDevice(deviceID)
         startMonitor()
@@ -172,6 +185,15 @@ final class AppModel: ObservableObject {
             if self.error != message { self.error = message }
             self.telegramNotifications.interrupt()
         }
+        monitor.onAdaptiveStatus = { [weak self, weak monitor] status in
+            guard let self, let monitor, monitor === self.monitor, self.adaptiveEnabled else { return }
+            if self.adaptiveStatus != status { self.adaptiveStatus = status }
+        }
+        monitor.onAdaptiveFailure = { [weak self, weak monitor] message in
+            guard let self, let monitor, monitor === self.monitor else { return }
+            self.adaptiveEnabled = false
+            self.adaptiveStatus = "Stopped · \(message)"
+        }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
         monitor.onFound = { [weak self, weak monitor] id, model, name in
@@ -191,6 +213,7 @@ final class AppModel: ObservableObject {
     /// Several settings usually change together (id + model), so debounce.
     private func scheduleRestart() {
         guard !keepMonitor else { return }
+        if adaptiveEnabled { disableAdaptive() }
         restartTask?.cancel()
         restartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
@@ -244,11 +267,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func enableAdaptive() {
+        guard !busy, !adaptiveEnabled, connected, let reading,
+              reading.model == "AC70P", reading.chargingMode != nil,
+              Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
+              adaptivePolicy.isValid, let monitor else { return }
+        adaptiveEnabled = true
+        adaptiveStatus = "Waiting for fresh grid data"
+        monitor.setAdaptivePolicy(adaptivePolicy)
+    }
+
+    func disableAdaptive() {
+        monitor?.setAdaptivePolicy(nil)
+        adaptiveEnabled = false
+        adaptiveStatus = "Off"
+    }
+
     func setChargingMode(_ mode: ChargingMode) {
         guard let monitor, !busy, connected, let reading,
               reading.model == "AC70P", reading.chargingMode != nil,
               Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
-              reading.chargingMode != mode else { return }
+              adaptiveEnabled || reading.chargingMode != mode else { return }
+        disableAdaptive()
         busy = true
         Task { @MainActor in
             defer { busy = false }
