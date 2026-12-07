@@ -175,7 +175,8 @@ final class AppModel: ObservableObject {
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
                              output: reading.totalOut, soc: reading.soc ?? 0,
                              acInputVoltage: reading.acInputVoltage)
-            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval)
+            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval,
+                                               activity: self.batteryActivity)
             self.loadPicture() // no-op unless the model became known
         }
         monitor.onError = { [weak self, weak monitor] message in
