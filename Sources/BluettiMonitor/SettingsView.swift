@@ -14,6 +14,7 @@ struct SettingsView: View {
     private enum Page: String, CaseIterable {
         case station = "Station"
         case menuBar = "Menu Bar"
+        case charging = "Charging"
         case notifications = "Notifications"
         case general = "General"
         case about = "About"
@@ -22,6 +23,7 @@ struct SettingsView: View {
             switch self {
             case .station: return "bolt.batteryblock"
             case .menuBar: return "menubar.rectangle"
+            case .charging: return "bolt.circle"
             case .notifications: return "bell"
             case .general: return "gearshape"
             case .about: return "info.circle"
@@ -49,6 +51,7 @@ struct SettingsView: View {
                     switch page ?? .station {
                     case .station: stationSettings
                     case .menuBar: menuBarSettings
+                    case .charging: chargingSettings
                     case .notifications: NotificationSettingsView(service: model.telegramNotifications)
                     case .general: generalSettings
                     case .about: aboutSettings
@@ -91,7 +94,7 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(station.name)
-                            Text(station.encrypted == true ? "Signal \(station.rssi) dBm · encrypted, read-only"
+                            Text(station.encrypted == true ? "Signal \(station.rssi) dBm · encrypted"
                                                           : "Signal \(station.rssi) dBm")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -121,6 +124,51 @@ struct SettingsView: View {
                 }
             }
 
+    }
+
+    @ViewBuilder
+    private var chargingSettings: some View {
+        Section("Adaptive charging") {
+            LabeledContent("Policy", value: model.adaptiveEnabled ? "Active" : "Off")
+            Text("Select Adaptive in the menu bar popover to activate this policy. Selecting a manual mode stops automation.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("AC70P only. Adaptive is off on app launch and after station or connection settings change.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section("Battery") {
+            Stepper(value: $model.adaptivePolicy.turboStartSOC,
+                    in: 5...min(90, model.adaptivePolicy.turboStopSOC - 5), step: 5) {
+                Text("Start Turbo at or below \(model.adaptivePolicy.turboStartSOC)%")
+            }
+            Stepper(value: $model.adaptivePolicy.turboStopSOC,
+                    in: (model.adaptivePolicy.turboStartSOC + 5)...100, step: 5) {
+                Text("Return to Standard at \(model.adaptivePolicy.turboStopSOC)%")
+            }
+        }
+        Section("Grid voltage") {
+            Stepper(value: $model.adaptivePolicy.turboStartVoltage,
+                    in: (model.adaptivePolicy.turboExitVoltage + 5)...245) {
+                Text("Start Turbo at or above \(model.adaptivePolicy.turboStartVoltage) V")
+            }
+            Stepper(value: $model.adaptivePolicy.turboExitVoltage,
+                    in: (model.adaptivePolicy.silentBelowVoltage + 5)...min(230, model.adaptivePolicy.turboStartVoltage - 5)) {
+                Text("Exit Turbo below \(model.adaptivePolicy.turboExitVoltage) V")
+            }
+            Stepper(value: $model.adaptivePolicy.silentBelowVoltage,
+                    in: 160...min(225, model.adaptivePolicy.turboExitVoltage - 5)) {
+                Text("Use Silent below \(model.adaptivePolicy.silentBelowVoltage) V")
+            }
+            Stepper(value: $model.adaptivePolicy.stableSeconds, in: 30...600, step: 30) {
+                Text("Stable voltage for \(model.adaptivePolicy.stableSeconds) s")
+            }
+            Text("Increasing charging power requires continuous readings, voltage variation no more than 10 V and an update interval of 10 s or less. Silent recovery uses a 5 V margin. Turbo exits above 253 V.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            Button("Restore defaults") { model.adaptivePolicy = AdaptiveChargingPolicy() }
+            Text("When the Mac sleeps, Bluetooth disconnects or telemetry is missing, the station may retain its last mode. This policy is not electrical protection.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
