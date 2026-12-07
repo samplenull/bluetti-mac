@@ -22,7 +22,7 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Independent charts:** power/battery and voltage histories, each with its own range selector, hover details and larger views in the dashboard.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
-- **Encrypted BLE support:** read-only telemetry for supported encrypted stations, including the AC70P tested with this fork. Output switching remains available where supported on unencrypted devices.
+- **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Experimental manual charging-mode control is available for AC70P; encrypted output switching remains disabled.
 - **Optional Telegram notifications:** confirmed AC input loss/restoration, current-status test messages, Keychain token storage and queued delivery after connection failures.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
@@ -137,7 +137,7 @@ The release version is set in `Resources/Info.plist`. The build script derives t
 This fork's encrypted BLE connection, live power and AC input voltage have been exercised on an AC70P. The inherited register maps cover other BLUETTI models, including AC180, AC200PL, AC200M, AC300, AC500, EB3A and EP500. Not every model or firmware version has been verified with this fork.
 
 - AC input voltage polling is currently implemented specifically for AC70P.
-- Encrypted stations are read-only; unencrypted output controls are available only on models with supported control registers.
+- Encrypted stations are read-only except for experimental AC70P charging-mode control (register 2020). Standard/Silent register values were confirmed by reading hardware; Turbo and write operations still require hardware validation. Unencrypted output controls are available only on models with supported control registers.
 - The station may allow only one Bluetooth connection at a time. Disable **Stay connected** or quit the app to allow the phone app to connect.
 - Polling defaults to three seconds and can be changed in Station settings. Readings are sampled, not continuous.
 
