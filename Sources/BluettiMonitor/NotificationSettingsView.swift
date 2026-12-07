@@ -112,43 +112,45 @@ struct NotificationSettingsView: View {
         }
 
         Section("Events") {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                 GridRow {
-                    Text("Event").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Event")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text("Telegram").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .gridColumnAlignment(.center)
                     Text("macOS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .gridColumnAlignment(.center)
                 }
-                Divider()
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Text("AC input lost")
+                    eventLabel("AC input lost", symbol: "bolt.slash.fill", tint: .flowRed)
                     eventCheckbox("AC input lost, Telegram", $config.notifyLost)
                     eventCheckbox("AC input lost, macOS", localRoute(\.lost))
                 }
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Text("AC input restored")
+                    eventLabel("AC input restored", symbol: "bolt.fill", tint: .flowGreen)
                     eventCheckbox("AC input restored, Telegram", $config.notifyRestored)
                     eventCheckbox("AC input restored, macOS", localRoute(\.restored))
                 }
-                Divider()
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Label("Low battery warning", systemImage: "battery.25percent")
-                        .foregroundStyle(Color.orange)
+                    eventLabel("Low battery warning", symbol: "battery.25percent", tint: .orange)
                     eventCheckbox("Low battery warning, Telegram", Binding(
                         get: { config.warningEnabled }, set: { config.batteryWarningEnabled = $0 }))
                     eventCheckbox("Low battery warning, macOS", localRoute(\.warning))
                 }
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Label("Critical battery alert", systemImage: "battery.0percent")
-                        .foregroundStyle(Color.red)
+                    eventLabel("Critical battery alert", symbol: "battery.0percent", tint: .flowRed)
                     eventCheckbox("Critical battery alert, Telegram", Binding(
                         get: { config.criticalEnabled }, set: { config.batteryCriticalEnabled = $0 }))
                     eventCheckbox("Critical battery alert, macOS", localRoute(\.critical))
                 }
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Label("Battery fully charged", systemImage: "battery.100percent")
-                        .foregroundStyle(Color.flowGreen)
+                    eventLabel("Battery fully charged", symbol: "battery.100percent", tint: .flowGreen)
                     eventCheckbox("Battery fully charged, Telegram", Binding(
                         get: { config.fullEnabled }, set: { config.notifyFull = $0 }))
                     eventCheckbox("Battery fully charged, macOS", localRoute(\.full))
@@ -159,23 +161,24 @@ struct NotificationSettingsView: View {
         .disabled(working || editing != nil)
 
         Section {
-            Stepper(value: $config.confirmation, in: 5...120, step: 5) {
-                LabeledContent("AC input confirmation", value: "\(Int(config.confirmation)) s")
-            }
-            Stepper(value: Binding(get: { config.warningPercent },
-                                   set: { config.batteryWarningPercent = $0 }),
-                    in: max(5, config.criticalPercent + 1)...95) {
-                LabeledContent("Low battery warning", value: "\(config.warningPercent)%")
-            }
-            Stepper(value: Binding(get: { config.criticalPercent },
-                                   set: { config.batteryCriticalPercent = $0 }),
-                    in: 1...min(90, config.warningPercent - 1)) {
-                LabeledContent("Critical battery alert", value: "\(config.criticalPercent)%")
-            }
+            SettingsStepper("AC input confirmation", value: $config.confirmation,
+                            in: 5...120, step: 5, display: "\(Int(config.confirmation)) s")
+            SettingsStepper("Low battery warning",
+                            value: Binding(get: { config.warningPercent },
+                                           set: { config.batteryWarningPercent = $0 }),
+                            in: max(5, config.criticalPercent + 1)...95,
+                            display: "\(config.warningPercent)%")
+            SettingsStepper("Critical battery alert",
+                            value: Binding(get: { config.criticalPercent },
+                                           set: { config.batteryCriticalPercent = $0 }),
+                            in: 1...min(90, config.warningPercent - 1),
+                            display: "\(config.criticalPercent)%")
         } header: {
             Text("Thresholds")
         } footer: {
             Text("Battery warnings are sent only while discharging. Full charge alerts are sent when the battery reaches 100%.")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(working || editing != nil)
 
@@ -207,6 +210,19 @@ struct NotificationSettingsView: View {
                 } catch { report(error) }
             }
         }
+    }
+
+    private func eventLabel(_ title: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func eventCheckbox(_ title: String, _ selection: Binding<Bool>) -> some View {
