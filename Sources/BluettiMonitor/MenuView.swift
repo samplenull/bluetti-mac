@@ -367,13 +367,14 @@ private struct MenuContent: View, Equatable {
                     chargingModeTile(
                         title: mode.title,
                         symbol: mode == .silent ? "moon.stars.fill" : mode == .standard ? "bolt.circle.fill" : "bolt.fill",
+                        tint: mode == .silent ? .blue : mode == .standard ? .flowGreen : .orange,
                         selected: current == mode && !state.adaptiveEnabled
                     ) {
                         model.setChargingMode(mode)
                     }
                     .disabled(unavailable)
                 }
-                chargingModeTile(title: "Adaptive", symbol: "slider.horizontal.3", selected: state.adaptiveEnabled) {
+                chargingModeTile(title: "Adaptive", symbol: "slider.horizontal.3", tint: .purple, selected: state.adaptiveEnabled) {
                     if state.adaptiveEnabled { model.disableAdaptive() }
                     else { model.enableAdaptive() }
                 }
@@ -383,33 +384,9 @@ private struct MenuContent: View, Equatable {
         }
     }
 
-    private func chargingModeTile(title: String, symbol: String, selected: Bool,
+    private func chargingModeTile(title: String, symbol: String, tint: Color, selected: Bool,
                                   action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .medium))
-                    .frame(height: 28)
-                Text(title).font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 11))
-                    .opacity(selected ? 1 : 0.25)
-            }
-            .foregroundStyle(selected ? Color.flowGreen : Color.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(selected ? Color.flowGreen.opacity(0.12) : Color.secondary.opacity(0.07),
-                        in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(selected ? Color.flowGreen : Color.secondary.opacity(0.18), lineWidth: selected ? 1.5 : 1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityValue(selected ? "Selected" : "Not selected")
+        ChargingModeTile(title: title, symbol: symbol, tint: tint, selected: selected, action: action)
     }
 
     private var outputs: some View {
@@ -452,5 +429,52 @@ private struct MenuContent: View, Equatable {
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
+    }
+}
+
+private struct ChargingModeTile: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
+
+    private var highlighted: Bool { selected || (hovered && isEnabled) }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(height: 28)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(highlighted ? tint : Color.secondary)
+                    .lineLimit(1)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(selected ? tint : Color.secondary)
+                    .opacity(selected ? 1 : 0.25)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(tint.opacity(selected ? 0.17 : highlighted ? 0.10 : 0.035),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(tint.opacity(selected ? 1 : highlighted ? 0.55 : 0.18),
+                                  lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: highlighted)
+        .accessibilityLabel(title)
+        .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 }
