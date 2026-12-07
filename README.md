@@ -22,7 +22,7 @@ This is an independent personal fork of [boglab33/bluetti-mac](https://github.co
 - **Independent charts:** power/battery and voltage histories, each with its own range selector, hover details and larger views in the dashboard.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
-- **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Experimental manual charging-mode control is available for AC70P; encrypted output switching remains disabled.
+- **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
 - **Optional Telegram notifications:** confirmed AC input loss/restoration, current-status test messages, Keychain token storage and queued delivery after connection failures.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads and Telegram notifications are disabled by default.
@@ -137,7 +137,7 @@ The release version is set in `Resources/Info.plist`. The build script derives t
 This fork's encrypted BLE connection, live power and AC input voltage have been exercised on an AC70P. The inherited register maps cover other BLUETTI models, including AC180, AC200PL, AC200M, AC300, AC500, EB3A and EP500. Not every model or firmware version has been verified with this fork.
 
 - AC input voltage polling is currently implemented specifically for AC70P.
-- Encrypted stations are read-only except for experimental AC70P charging-mode control (register 2020). Standard/Silent register values were confirmed by reading hardware; Turbo and write operations still require hardware validation. Unencrypted output controls are available only on models with supported control registers.
+- Encrypted stations are read-only except for AC70P charging-mode control (register 2020). Standard, Silent and Turbo manual changes have been verified on the fork author's AC70P. Adaptive automation is new and requires hardware validation. Unencrypted output controls are available only on models with supported control registers.
 - The station may allow only one Bluetooth connection at a time. Disable **Stay connected** or quit the app to allow the phone app to connect.
 - Polling defaults to three seconds and can be changed in Station settings. Readings are sampled, not continuous.
 
@@ -166,3 +166,7 @@ See [current fork notes](docs/FORK.md) and the [original development notes](docs
 ## License
 
 GPL-2.0-or-later, inherited from upstream. Register maps and encryption components retain their original MIT notices (see `Devices.swift` and `Encryption.swift`). This project is unofficial and is not affiliated with BLUETTI.
+
+### AC70P Adaptive charging
+
+The popover provides Silent, Standard and Turbo controls and a fourth app-level Adaptive policy. In Settings → Charging, configure the battery and grid-voltage thresholds and stability time. Defaults: Turbo at or below 30% with at least 215 V for 120 seconds; return to Standard at 80%, below 207 V, or above 253 V; Silent below 195 V. Increasing charge power requires fresh continuous samples (update interval at most 10 seconds); missing data pauses decisions. Manual selection disables Adaptive. Policy settings persist, but Adaptive must be enabled again after app launch or connection configuration changes. An unconfirmed automatic write disables Adaptive. The station can retain its last mode when the Mac sleeps, quits or loses Bluetooth. This feature does not replace electrical protection.
