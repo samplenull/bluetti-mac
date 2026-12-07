@@ -68,6 +68,24 @@ final class BatteryAlertDetectorTests: XCTestCase {
         XCTAssertEqual(observe(100), .full)
     }
 
+    func testFullChargeWhileExternalDCLoadLooksLikeDischarge() {
+        var detector = BatteryAlertDetector()
+        let charging = Reading(model: "AC70P", soc: 99, acIn: 200, dcIn: 0, acOut: 80, dcOut: 60)
+        let first = MenuBatteryActivity.next(previous: .idle, reading: charging)
+        XCTAssertEqual(first, .charging)
+        XCTAssertNil(detector.observe(soc: charging.soc, activity: first,
+                                      warning: 30, critical: 10, fullEnabled: true))
+
+        // Independent power readings can indicate negative net power at 100%.
+        let full = Reading(model: "AC70P", soc: 100, acIn: 80, dcIn: 0, acOut: 80, dcOut: 60)
+        let activity = MenuBatteryActivity.next(previous: first, reading: full)
+        XCTAssertEqual(activity, .discharging)
+        XCTAssertEqual(detector.observe(soc: full.soc, activity: activity,
+                                        warning: 30, critical: 10, fullEnabled: true), .full)
+        XCTAssertNil(detector.observe(soc: full.soc, activity: .idle,
+                                      warning: 30, critical: 10, fullEnabled: true))
+    }
+
     func testFirstObservedPartialChargeAndIndependentChannels() {
         var telegram = BatteryAlertDetector()
         var local = BatteryAlertDetector()
