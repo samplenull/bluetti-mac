@@ -202,6 +202,10 @@ final class TelegramNotifications: ObservableObject {
             defer { self.nativeRequesting = false }
             do {
                 let granted = try await self.native.requestPermission()
+                if granted && !self.anyEnabled {
+                    self.detector.interrupt()
+                    self.updateSnapshot()
+                }
                 self.store.nativeEnabled = granted
                 self.nativeStatus = granted ? "" : "Allow Bluetti Monitor notifications in System Settings."
                 self.persist()
@@ -276,7 +280,8 @@ final class TelegramNotifications: ObservableObject {
         let powerValid = [reading.acIn, reading.acOut].allSatisfy { $0?.isFinite == true } &&
             [reading.dcIn, reading.dcOut].allSatisfy { $0?.isFinite != false }
         let level = batteryDetector.observe(soc: reading.soc, activity: powerValid ? activity : .idle,
-                                           warning: config.warningPercent, critical: config.criticalPercent)
+                                           warning: config.warningPercent, critical: config.criticalPercent,
+                                           warningEnabled: config.warningEnabled, criticalEnabled: config.criticalEnabled)
         if let level, (level == .warning ? config.warningEnabled : config.criticalEnabled) {
             let html = TelegramMessageFormatter.battery(level, reading: reading)
             enqueue(PendingTelegramMessage(batteryLevel: level, text: html, parseMode: "HTML"))
