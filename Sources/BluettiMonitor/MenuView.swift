@@ -268,6 +268,10 @@ private struct MenuContent: View, Equatable {
                              liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
                              maxGap: state.voltageGap,
                              lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
+            if state.reading?.model == "AC70P" {
+                let raw = state.stale || !state.connected ? nil : state.reading?.chargingModeRaw
+                row("Charge mode (probe)", raw.map { String(format: "%d (0x%04X)", Int($0), Int($0)) } ?? "—")
+            }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
             }
