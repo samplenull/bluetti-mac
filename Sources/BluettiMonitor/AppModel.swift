@@ -267,11 +267,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func enableAdaptive() {
+    var canEnableAdaptive: Bool {
         guard !busy, !adaptiveEnabled, connected, let reading,
               reading.model == "AC70P", reading.chargingMode != nil,
               Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
-              adaptivePolicy.isValid, let monitor else { return }
+              adaptivePolicy.isValid, monitor != nil else { return false }
+        return true
+    }
+
+    func enableAdaptive() {
+        guard canEnableAdaptive, let monitor else { return }
         adaptiveEnabled = true
         adaptiveStatus = "Waiting for fresh grid data"
         monitor.setAdaptivePolicy(adaptivePolicy)
