@@ -9,15 +9,29 @@ public struct GridEvent: Equatable, Sendable {
     /// First observation in the confirmed run, not an asserted utility event time.
     public let observedAt: Date
     public let observedOutageDuration: TimeInterval?
+    /// The observation window includes a gap or an uncertain start.
+    public let outageDurationEstimated: Bool
+
+    public init(presence: GridPresence, observedAt: Date, observedOutageDuration: TimeInterval?,
+                outageDurationEstimated: Bool = false) {
+        self.presence = presence
+        self.observedAt = observedAt
+        self.observedOutageDuration = observedOutageDuration
+        self.outageDurationEstimated = outageDurationEstimated
+    }
 }
 
 public struct GridEventDetector: Sendable {
     public struct Snapshot: Codable, Equatable, Sendable {
         public var confirmed: GridPresence?
         public var outageStartedAt: Date?
-        public init(confirmed: GridPresence? = nil, outageStartedAt: Date? = nil) {
+        // Optional for compatibility with previously persisted snapshots.
+        public var outageInterrupted: Bool?
+        public init(confirmed: GridPresence? = nil, outageStartedAt: Date? = nil,
+                    outageInterrupted: Bool? = nil) {
             self.confirmed = confirmed
             self.outageStartedAt = outageStartedAt
+            self.outageInterrupted = outageInterrupted
         }
     }
 
@@ -30,15 +44,20 @@ public struct GridEventDetector: Sendable {
 
     public init(snapshot: Snapshot = Snapshot()) {
         self.snapshot = snapshot
-        // We cannot claim continuous observation across process restarts.
-        self.snapshot.outageStartedAt = nil
+        // Preserve an observed start across restarts, but mark its duration
+        // approximate: a restoration could have happened while unobserved.
+        if snapshot.confirmed == .offline, snapshot.outageStartedAt != nil {
+            self.snapshot.outageInterrupted = true
+        }
     }
 
     public mutating func interrupt() {
         clearCandidate()
         lastValidAt = nil
         continuous = false
-        snapshot.outageStartedAt = nil
+        if snapshot.confirmed == .offline, snapshot.outageStartedAt != nil {
+            snapshot.outageInterrupted = true
+        }
     }
 
     private mutating func clearCandidate() {
@@ -81,12 +100,20 @@ public struct GridEventDetector: Sendable {
         let duration = next == .online ? snapshot.outageStartedAt.map {
             max(0, since.timeIntervalSince($0))
         } : nil
+        let estimated = duration != nil && snapshot.outageInterrupted == true
         snapshot.confirmed = next
-        snapshot.outageStartedAt = next == .offline && previous == .online && continuous ? since : nil
+        if next == .offline, previous == .online {
+            snapshot.outageStartedAt = since
+            snapshot.outageInterrupted = !continuous
+        } else {
+            snapshot.outageStartedAt = nil
+            snapshot.outageInterrupted = nil
+        }
         clearCandidate()
         continuous = true
         // Establish initial baseline silently.
         guard previous != nil else { return nil }
-        return GridEvent(presence: next, observedAt: since, observedOutageDuration: duration)
+        return GridEvent(presence: next, observedAt: since, observedOutageDuration: duration,
+                         outageDurationEstimated: estimated)
     }
 }
