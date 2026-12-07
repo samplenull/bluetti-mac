@@ -266,7 +266,7 @@ final class TelegramNotifications: ObservableObject {
 
     func testNative(reading: Reading?, stale: Bool) {
         guard nativeEnabled else { return }
-        sendNative(title: "Station status · Test", html: TelegramMessageFormatter.status(reading: reading, stale: stale))
+        sendNative(title: TelegramMessageFormatter.nativeStatusTitle, html: TelegramMessageFormatter.status(reading: reading, stale: stale))
     }
 
     private func sendNative(title: String, html: String) {
@@ -332,7 +332,7 @@ final class TelegramNotifications: ObservableObject {
                 enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
             }
             if lost ? config.localRoutes.lost : config.localRoutes.restored {
-                sendNative(title: lost ? "AC input lost" : "AC input restored", html: html)
+                sendNative(title: TelegramMessageFormatter.nativeGridTitle(event.presence), html: html)
             }
         }
         // Missing power telemetry cannot establish discharging.
@@ -355,7 +355,7 @@ final class TelegramNotifications: ObservableObject {
                                                      warningEnabled: nativeEnabled && local.warning,
                                                      criticalEnabled: nativeEnabled && local.critical,
                                                      fullEnabled: nativeEnabled && local.full) {
-            sendNative(title: level.title, html: TelegramMessageFormatter.battery(level, reading: reading))
+            sendNative(title: TelegramMessageFormatter.nativeBatteryTitle(level), html: TelegramMessageFormatter.battery(level, reading: reading))
         }
         updateSnapshot()
         pump()
