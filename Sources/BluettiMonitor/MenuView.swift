@@ -269,8 +269,7 @@ private struct MenuContent: View, Equatable {
                              maxGap: state.voltageGap,
                              lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
             if state.reading?.model == "AC70P" {
-                let raw = state.stale || !state.connected ? nil : state.reading?.chargingModeRaw
-                row("Charge mode (probe)", raw.map { String(format: "%d (0x%04X)", Int($0), Int($0)) } ?? "—")
+                chargingModeControl
             }
             if let mode = state.reading?.acMode {
                 row("AC mode", acModeNames[mode] ?? mode)
@@ -336,6 +335,47 @@ private struct MenuContent: View, Equatable {
             Text(value)
         }
         .font(.callout)
+    }
+
+    private var chargingModeControl: some View {
+        let current = state.stale || !state.connected ? nil : state.reading?.chargingMode
+        return HStack {
+            Text("Charging mode").foregroundStyle(.secondary)
+            Spacer()
+            if state.busy { ProgressView().controlSize(.small) }
+            Menu {
+                ForEach(ChargingMode.allCases, id: \.rawValue) { mode in
+                    Button {
+                        if mode != .turbo || confirmTurbo() {
+                            model.setChargingMode(mode)
+                        }
+                    } label: {
+                        if current == mode {
+                            Label(mode.title, systemImage: "checkmark")
+                        } else {
+                            Text(mode.title)
+                        }
+                    }
+                    .disabled(current == mode)
+                }
+            } label: {
+                Text(current?.title ?? "Unavailable")
+            }
+            .fixedSize()
+            .disabled(current == nil || state.busy)
+            .help("Charging mode reported by the station. Turbo is experimental.")
+        }
+        .font(.callout)
+    }
+
+    private func confirmTurbo() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Enable Turbo charging?"
+        alert.informativeText = "Turbo increases AC input load. Use only with a suitable, stable power supply. The Turbo register value is not yet verified on AC70P."
+        alert.addButton(withTitle: "Enable Turbo")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private var outputs: some View {
