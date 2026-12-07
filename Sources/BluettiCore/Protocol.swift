@@ -99,7 +99,13 @@ public struct Command: Equatable, Sendable {
             throw ModbusError("device refused the request (code \(resp[2]))")
         }
         guard resp.count == responseSize else { throw ModbusError("unexpected response length \(resp.count)") }
-        return function == Command.read ? Array(resp[3..<(resp.count - 2)]) : Array(resp[4..<6])
+        guard resp[0] == bytes[0], resp[1] == function else { throw ModbusError("unexpected response header") }
+        if function == Command.write {
+            guard resp == bytes else { throw ModbusError("write acknowledgement does not match request") }
+            return Array(resp[4..<6])
+        }
+        guard Int(resp[2]) == responseSize - 5 else { throw ModbusError("unexpected response byte count") }
+        return Array(resp[3..<(resp.count - 2)])
     }
 }
 
