@@ -1,21 +1,33 @@
-# Fork notes — 1.2.0
+# Fork notes — 1.3.0
 
-See the [README](../README.md) for user setup and [upstream notes](DEVELOPMENT.md) for protocol details.
+See the [README](../README.md) for user setup, [1.3.0 release notes](releases/1.3.0.md) for changes, and [upstream notes](DEVELOPMENT.md) for inherited protocol details.
 
-## Changes since 1.1.0
+## Charging control (AC70P)
 
-AC70P voltage probing retries after errors; residual readings below 2 V normalize to zero. The voltage chart remains mounted and the popover's AppKit host height is reconciled with its SwiftUI content. The station glyph shows four charge segments independent of charge direction. Estimated duration appears in the dashboard and menu without signs. Build metadata includes Git commit count, revision and UTC date.
+The encrypted AC70P profile supports reading and writing register 2020 (Standard = 0, Silent = 1, Turbo = 2). Other encrypted writes remain disabled. The dedicated write checks the Modbus acknowledgement and reads the station back before confirming a change. Manual and automatic operations use the existing serial monitor queue.
+
+Adaptive is an application-level mode, not a fourth register value. It switches between Standard and Turbo using configurable SOC thresholds (30% and 80% by default), a minimum voltage (190 V), and a qualification period (30 s). Turbo is allowed after consecutive fresh readings at or above the threshold, with polling no slower than 10 s; a reading below the threshold or reaching the upper SOC threshold returns to Standard immediately. Missing data interrupts qualification. An unconfirmed automatic write stops automation. Adaptive is disabled on launch, connection setting changes and manual mode selection; its numeric settings persist. Mac sleep, quitting or Bluetooth loss can leave the station in its last hardware mode. The voltage setting is a user preference, not an electrical safety limit.
+
+All three manual modes and the simplified Adaptive policy have been exercised on the fork author's AC70P. The popover and Charging settings share the Adaptive state. The dashboard shows the confirmed hardware mode and Adaptive status.
 
 ## Notifications
 
-AppModel feeds readings and interruptions into TelegramNotifications. GridEventDetector confirms transitions after at least two consecutive samples spanning the configured delay (15 seconds default). Missing readings and gaps reset candidates, never count as zero. Initial baseline is silent. Duration is unknown if monitoring began during the outage or was interrupted.
+AppModel feeds readings and interruptions into TelegramNotifications. GridEventDetector confirms transitions after at least two consecutive samples spanning the configured delay (15 s default). Missing readings and gaps reset candidates, never count as zero. Initial baseline is silent. A confirmed outage start is persisted across gaps and restarts; when there are monitoring gaps the duration is labeled approximate. Duration is unknown when the start was not observed. These are station AC input events, not independently verified utility outages.
 
-TelegramMessageFormatter escapes dynamic HTML text. TelegramAPI uses an ephemeral HTTPS session and rejects redirects. The token is in Keychain; config, confirmed state and bounded FIFO (100 events) persist under telegramNotificationState.v1 in UserDefaults. Transient errors retry with backoff; permanent errors need correction. Ambiguous network failures may duplicate delivery. No inbound command polling is required.
+BatteryAlertDetector tracks warning and critical levels (defaults 30% and 10%) only during estimated discharge, independently per channel. Each level rearms five percentage points above its threshold. When both warning and critical are enabled on a channel, a first reading below critical triggers only the critical alert. Full charge is determined by SOC reaching 100%, independently of net power or connected loads; an initial reading at 100% is silent. It rearms after SOC reaches 95% or below. Latches persist across app restarts and reconnects for the monitored station.
 
-Saved connection metadata is separate from edits. Test a new destination before saving. Cancel preserves the active connection. Switching destination discards its old queue and resets the baseline.
+The Events matrix selects each event independently for Telegram and macOS. Channel switches remain independent. NativeNotifications uses UserNotifications and requests permission on enable; local delivery needs no network or Telegram credentials. macOS settings and Focus may suppress presentation. Each channel has a test button.
+
+TelegramMessageFormatter escapes dynamic HTML and provides semantic icons and plain-text details for macOS. TelegramAPI uses an ephemeral HTTPS session and rejects redirects. The token is in Keychain; config, confirmed state, battery snapshots and bounded FIFO (100 events) persist under telegramNotificationState.v1 in UserDefaults. Existing settings migrate without replacing credentials. Transient errors retry with backoff; permanent errors need correction. Ambiguous network failures may duplicate delivery. No inbound command polling is required.
+
+Saved connection metadata is separate from edits. Test a new destination before saving. Cancel preserves the active connection. Switching destination discards its old Telegram queue. Removing credentials does not disable macOS notifications.
+
+## History and presentation
+
+AC70P voltage probing retries after errors; residual readings below 2 V normalize to zero. Both power and voltage charts preserve gaps; the voltage chart fills the area under each continuous run while retaining limit markers and min/max readings. The station glyph shows four charge segments independent of charge direction. Estimated duration appears in the dashboard and menu without signs. Build metadata includes Git commit count, revision and UTC date.
 
 ## Release checks
 
-Run swift test and UNIVERSAL=1 ./scripts/build-app.sh on macOS. Verify About and both binary architectures. Check history, Keychain access, AC input loss/restoration, BLE gaps, popover resizing, chart recovery and destination editing/cancellation. Publish the ZIP against the tested main commit.
+Run `swift test` and `UNIVERSAL=1 ./scripts/build-app.sh` on macOS. Verify About, the bundle version and both binary architectures. Check manual mode readback, Adaptive thresholds, history, Keychain access, AC input loss/restoration, BLE gaps, popover resizing, charts, both notification channels, routing, battery warning/critical/full-charge transitions and destination editing/cancellation. Publish the ZIP against the tested main commit. The build is ad-hoc signed, not notarized.
 
-AC70P restoration and formatted Telegram delivery have been exercised on the user's Mac. Final connection editing, reverse transition and Intel execution still require verification.
+The author verified manual charging modes, Adaptive behavior and earlier Telegram delivery on an AC70P. Final 1.3.0 notification behavior (including full-charge delivery with DC load and outage duration across BLE gaps), the exact release build, and Intel execution have not yet been confirmed.
