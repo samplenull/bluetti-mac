@@ -43,7 +43,7 @@ struct NotificationSettingsView: View {
             if !service.nativeStatus.isEmpty {
                 Text(service.nativeStatus).font(.caption).foregroundStyle(.secondary)
             }
-            Text("Receive the same enabled events on this Mac, even without Telegram.")
+            Text("Choose which events appear on this Mac in the table below.")
                 .font(.caption).foregroundStyle(.secondary)
         }
 
@@ -111,44 +111,71 @@ struct NotificationSettingsView: View {
             }
         }
 
-        Section {
-            Toggle("AC input lost", isOn: $config.notifyLost)
-            Toggle("AC input restored", isOn: $config.notifyRestored)
-            Stepper(value: $config.confirmation, in: 5...120, step: 5) {
-                Text("Confirmation: \(Int(config.confirmation)) s")
+        Section("Events") {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Event").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Telegram").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .gridColumnAlignment(.center)
+                    Text("macOS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .gridColumnAlignment(.center)
+                }
+                Divider()
+                GridRow {
+                    Text("AC input lost")
+                    eventCheckbox("AC input lost, Telegram", $config.notifyLost)
+                    eventCheckbox("AC input lost, macOS", localRoute(\.lost))
+                }
+                GridRow {
+                    Text("AC input restored")
+                    eventCheckbox("AC input restored, Telegram", $config.notifyRestored)
+                    eventCheckbox("AC input restored, macOS", localRoute(\.restored))
+                }
+                Divider()
+                GridRow {
+                    Label("Low battery warning", systemImage: "battery.25percent")
+                        .foregroundStyle(Color.orange)
+                    eventCheckbox("Low battery warning, Telegram", Binding(
+                        get: { config.warningEnabled }, set: { config.batteryWarningEnabled = $0 }))
+                    eventCheckbox("Low battery warning, macOS", localRoute(\.warning))
+                }
+                GridRow {
+                    Label("Critical battery alert", systemImage: "battery.0percent")
+                        .foregroundStyle(Color.red)
+                    eventCheckbox("Critical battery alert, Telegram", Binding(
+                        get: { config.criticalEnabled }, set: { config.batteryCriticalEnabled = $0 }))
+                    eventCheckbox("Critical battery alert, macOS", localRoute(\.critical))
+                }
+                GridRow {
+                    Label("Battery fully charged", systemImage: "battery.100percent")
+                        .foregroundStyle(Color.flowGreen)
+                    eventCheckbox("Battery fully charged, Telegram", Binding(
+                        get: { config.fullEnabled }, set: { config.notifyFull = $0 }))
+                    eventCheckbox("Battery fully charged, macOS", localRoute(\.full))
+                }
             }
-        } header: {
-            Text("Events")
-        } footer: {
-            Text("Applies to Telegram and macOS. Missing BLE data is not an outage. The first confirmed state is silent.")
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(working || editing != nil)
 
         Section {
-            Toggle("Low battery warning", isOn: Binding(
-                get: { config.warningEnabled },
-                set: { config.batteryWarningEnabled = $0 }
-            ))
+            Stepper(value: $config.confirmation, in: 5...120, step: 5) {
+                LabeledContent("AC input confirmation", value: "\(Int(config.confirmation)) s")
+            }
             Stepper(value: Binding(get: { config.warningPercent },
                                    set: { config.batteryWarningPercent = $0 }),
                     in: max(5, config.criticalPercent + 1)...95) {
-                LabeledContent("Warning at or below", value: "\(config.warningPercent)%")
+                LabeledContent("Low battery warning", value: "\(config.warningPercent)%")
             }
-            .disabled(!config.warningEnabled)
-            Toggle("Critical battery alert", isOn: Binding(
-                get: { config.criticalEnabled },
-                set: { config.batteryCriticalEnabled = $0 }
-            ))
             Stepper(value: Binding(get: { config.criticalPercent },
                                    set: { config.batteryCriticalPercent = $0 }),
                     in: 1...min(90, config.warningPercent - 1)) {
-                LabeledContent("Critical at or below", value: "\(config.criticalPercent)%")
+                LabeledContent("Critical battery alert", value: "\(config.criticalPercent)%")
             }
-            .disabled(!config.criticalEnabled)
         } header: {
-            Text("Battery")
+            Text("Thresholds")
         } footer: {
-            Text("Only while discharging. Each level alerts once until charge recovers by 5 percentage points. Applies to both channels.")
+            Text("Battery warnings are sent only while discharging. Full charge alerts are sent when the battery reaches 100%.")
         }
         .disabled(working || editing != nil)
 
@@ -180,6 +207,24 @@ struct NotificationSettingsView: View {
                 } catch { report(error) }
             }
         }
+    }
+
+    private func eventCheckbox(_ title: String, _ selection: Binding<Bool>) -> some View {
+        Toggle(title, isOn: selection)
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .accessibilityLabel(title)
+    }
+
+    private func localRoute(_ keyPath: WritableKeyPath<NotificationRoutes, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { config.localRoutes[keyPath: keyPath] },
+            set: { enabled in
+                var routes = config.localRoutes
+                routes[keyPath: keyPath] = enabled
+                config.nativeRoutes = routes
+            }
+        )
     }
 
     @ViewBuilder
