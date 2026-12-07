@@ -21,6 +21,8 @@ public struct Reading: Equatable, Sendable {
     public var soc: Double?
     public var acIn: Double?
     public var acInputVoltage: Double? = nil
+    /// Experimental AC70P register 2020, raw value; semantics not yet verified.
+    public var chargingModeRaw: UInt16? = nil
     public var dcIn: Double?
     public var acOut: Double?
     public var dcOut: Double?
