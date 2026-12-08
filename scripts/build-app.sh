@@ -21,6 +21,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/BluettiMonitor"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Bundle the original critical-battery alert before code signing.
+swift scripts/generate-alert-sound.swift "$APP/Contents/Resources/CriticalBattery.wav"
 
 # Derive the bundle build number from the checked-out Git history.
 # Source archives without Git metadata retain the Info.plist fallback.
