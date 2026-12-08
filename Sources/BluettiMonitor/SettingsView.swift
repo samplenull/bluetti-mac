@@ -151,7 +151,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Bluetooth interruptions do not turn Adaptive off. Selecting a manual mode, changing connection settings or restarting the app turns it off.")
+            Text("Adaptive stays enabled for this station across restarts and Bluetooth interruptions. Selecting a manual mode or changing the station turns it off.")
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
