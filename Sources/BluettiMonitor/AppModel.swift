@@ -190,11 +190,6 @@ final class AppModel: ObservableObject {
             guard let self, let monitor, monitor === self.monitor, self.adaptiveEnabled else { return }
             if self.adaptiveStatus != status { self.adaptiveStatus = status }
         }
-        monitor.onAdaptiveFailure = { [weak self, weak monitor] message in
-            guard let self, let monitor, monitor === self.monitor else { return }
-            self.adaptiveEnabled = false
-            self.adaptiveStatus = "Stopped · \(message)"
-        }
         // Remember the auto-detected station. The running monitor already
         // uses it, so this change does not restart it.
         monitor.onFound = { [weak self, weak monitor] id, model, name in
