@@ -13,11 +13,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Settings (UserDefaults)
 
-    @Published var deviceID: String { didSet { save("deviceID", deviceID); scheduleRestart() } }
-    @Published var deviceModel: String { didSet { save("deviceModel", deviceModel); scheduleRestart() } }
+    @Published var deviceID: String { didSet { save("deviceID", deviceID); if oldValue != deviceID { scheduleRestart(stationChanged: true) } } }
+    @Published var deviceModel: String { didSet { save("deviceModel", deviceModel); if oldValue != deviceModel { scheduleRestart(stationChanged: true) } } }
     @Published var deviceName: String { didSet { save("deviceName", deviceName) } }
-    @Published var interval: Double { didSet { save("interval", interval); scheduleRestart() } }
-    @Published var keepConnected: Bool { didSet { save("keepConnected", keepConnected); scheduleRestart() } }
+    @Published var interval: Double { didSet { save("interval", interval); if oldValue != interval { scheduleRestart() } } }
+    @Published var keepConnected: Bool { didSet { save("keepConnected", keepConnected); if oldValue != keepConnected { scheduleRestart() } } }
     @Published var showPower: Bool { didSet { save("showPower", showPower) } }
     @Published var showBatteryPercent: Bool { didSet { save("showBatteryPercent", showBatteryPercent) } }
     @Published var menuPowerStyle: MenuPowerStyle { didSet { save("menuPowerStyle", menuPowerStyle.rawValue) } }
@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
             if adaptiveEnabled { monitor?.setAdaptivePolicy(adaptivePolicy) }
         }
     }
+    // The saved station identifier is the opt-in, not a separate global flag.
+    private static let adaptiveStationKey = "adaptiveChargingStationID"
     @Published private(set) var adaptiveEnabled = false
     @Published private(set) var adaptiveStatus = "Off"
 
@@ -130,9 +132,19 @@ final class AppModel: ObservableObject {
         chartRange = d.double(forKey: "chartRange")
         voltageChartRange = d.double(forKey: "voltageChartRange")
 
-        if let data = d.data(forKey: "adaptiveChargingPolicy"),
-           let saved = try? JSONDecoder().decode(AdaptiveChargingPolicy.self, from: data), saved.isValid {
-            adaptivePolicy = saved
+        let savedPolicyData = d.data(forKey: "adaptiveChargingPolicy")
+        let savedPolicy = savedPolicyData.flatMap { try? JSONDecoder().decode(AdaptiveChargingPolicy.self, from: $0) }
+        if let savedPolicy, savedPolicy.isValid {
+            adaptivePolicy = savedPolicy
+        }
+        let savedAdaptiveStation = d.string(forKey: Self.adaptiveStationKey).flatMap { UUID(uuidString: $0) }
+        if let selected = UUID(uuidString: deviceID), selected == savedAdaptiveStation,
+           deviceModel == "AC70P", savedPolicyData == nil || savedPolicy?.isValid == true {
+            adaptiveEnabled = true
+            adaptiveStatus = "Waiting for connection"
+        } else {
+            // Never carry an opt-in to a different or unknown station.
+            d.removeObject(forKey: Self.adaptiveStationKey)
         }
         loadHistory()
         history.setDevice(deviceID)
@@ -203,24 +215,38 @@ final class AppModel: ObservableObject {
         }
         self.monitor = monitor
         starting = true
+        if adaptiveEnabled {
+            adaptiveStatus = "Waiting for connection"
+            monitor.setAdaptivePolicy(adaptivePolicy)
+        }
         monitor.start()
     }
 
     /// Several settings usually change together (id + model), so debounce.
-    private func scheduleRestart() {
+    private func scheduleRestart(stationChanged: Bool = false) {
         guard !keepMonitor else { return }
-        if adaptiveEnabled { disableAdaptive() }
+        if stationChanged {
+            disableAdaptive()
+        } else if adaptiveEnabled {
+            adaptiveStatus = "Waiting for connection"
+        }
+        // Stop the previous monitor before the debounce so no new commands
+        // can target the old station or use the old connection settings.
+        if let monitor {
+            self.monitor = nil
+            monitor.stop()
+            telegramNotifications.interrupt()
+        }
+        batteryActivity = .idle
+        reading = nil
+        connected = false
+        error = nil
+        starting = true
         restartTask?.cancel()
         restartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled else { return }
-            self.telegramNotifications.interrupt()
-            self.monitor?.stop()
-            self.monitor = nil
-            self.batteryActivity = .idle
-            self.reading = nil
-            self.connected = false
-            self.error = nil
+            self.restartTask = nil
             self.startMonitor()
             self.loadPicture()
         }
@@ -265,6 +291,7 @@ final class AppModel: ObservableObject {
 
     var canEnableAdaptive: Bool {
         guard !busy, !adaptiveEnabled, connected, let reading,
+              deviceModel == "AC70P", UUID(uuidString: deviceID) != nil,
               reading.model == "AC70P", reading.chargingMode != nil,
               Date().timeIntervalSince(reading.updated) <= max(30, interval * 5),
               adaptivePolicy.isValid, monitor != nil else { return false }
@@ -272,13 +299,15 @@ final class AppModel: ObservableObject {
     }
 
     func enableAdaptive() {
-        guard canEnableAdaptive, let monitor else { return }
+        guard canEnableAdaptive, let monitor, let id = UUID(uuidString: deviceID) else { return }
+        save(Self.adaptiveStationKey, id.uuidString)
         adaptiveEnabled = true
         adaptiveStatus = "Waiting for fresh grid data"
         monitor.setAdaptivePolicy(adaptivePolicy)
     }
 
     func disableAdaptive() {
+        UserDefaults.standard.removeObject(forKey: Self.adaptiveStationKey)
         monitor?.setAdaptivePolicy(nil)
         adaptiveEnabled = false
         adaptiveStatus = "Off"
