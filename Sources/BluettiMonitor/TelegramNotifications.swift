@@ -53,6 +53,8 @@ private struct PendingTelegramMessage: Codable {
     let text: String
     // Optional for compatibility with queued plain-text messages from older builds.
     var parseMode: String? = nil
+    // Optional so queued 1.3.0 messages retain their original formatting.
+    var observedAt: Date? = nil
 }
 
 private struct NotificationStore: Codable {
@@ -266,15 +268,15 @@ final class TelegramNotifications: ObservableObject {
 
     func testNative(reading: Reading?, stale: Bool) {
         guard nativeEnabled else { return }
-        sendNative(title: TelegramMessageFormatter.nativeStatusTitle, html: TelegramMessageFormatter.status(reading: reading, stale: stale))
+        sendNative(NativeMessageFormatter.status(reading: reading, stale: stale))
     }
 
-    private func sendNative(title: String, html: String) {
+    private func sendNative(_ message: NativeNotificationMessage) {
         guard nativeEnabled else { return }
         Task { @MainActor [weak self] in
             guard let self, self.nativeEnabled else { return }
             do {
-                try await self.native.send(title: title, body: TelegramMessageFormatter.nativeBody(html))
+                try await self.native.send(title: message.title, body: message.body, critical: message.critical)
                 self.nativeStatus = ""
             } catch {
                 self.nativeStatus = "macOS notification failed: \(error.localizedDescription)"
@@ -327,12 +329,13 @@ final class TelegramNotifications: ObservableObject {
                                      maxGap: max(10, interval * 3))
         if let event {
             let lost = event.presence == .offline
-            let html = TelegramMessageFormatter.event(event, reading: reading)
             if lost ? config.notifyLost : config.notifyRestored {
-                enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
+                enqueue(PendingTelegramMessage(presence: event.presence,
+                    text: TelegramMessageFormatter.event(event, reading: reading),
+                    parseMode: "HTML", observedAt: event.observedAt))
             }
             if lost ? config.localRoutes.lost : config.localRoutes.restored {
-                sendNative(title: TelegramMessageFormatter.nativeGridTitle(event.presence), html: html)
+                sendNative(NativeMessageFormatter.event(event, reading: reading))
             }
         }
         // Missing power telemetry cannot establish discharging.
@@ -348,14 +351,14 @@ final class TelegramNotifications: ObservableObject {
                                                fullEnabled: config.enabled && telegram.full) {
             enqueue(PendingTelegramMessage(batteryLevel: level,
                                           text: TelegramMessageFormatter.battery(level, reading: reading),
-                                          parseMode: "HTML"))
+                                          parseMode: "HTML", observedAt: reading.updated))
         }
         if let level = nativeBatteryDetector.observe(soc: reading.soc, activity: activity,
                                                      warning: config.warningPercent, critical: config.criticalPercent,
                                                      warningEnabled: nativeEnabled && local.warning,
                                                      criticalEnabled: nativeEnabled && local.critical,
                                                      fullEnabled: nativeEnabled && local.full) {
-            sendNative(title: TelegramMessageFormatter.nativeBatteryTitle(level), html: TelegramMessageFormatter.battery(level, reading: reading))
+            sendNative(NativeMessageFormatter.battery(level, reading: reading))
         }
         updateSnapshot()
         pump()
@@ -379,7 +382,8 @@ final class TelegramNotifications: ObservableObject {
             do {
                 let token = try self.token()
                 let chat = try TelegramAPI.chatID(self.config.chatID)
-                try await TelegramAPI.send(token: token, chat: chat, text: item.text, parseMode: item.parseMode)
+                let text = TelegramMessageFormatter.forDelivery(item.text, observedAt: item.observedAt)
+                try await TelegramAPI.send(token: token, chat: chat, text: text, parseMode: item.parseMode)
                 self.store.queue.removeAll { $0.id == item.id }
                 self.persist()
                 self.failures = 0
