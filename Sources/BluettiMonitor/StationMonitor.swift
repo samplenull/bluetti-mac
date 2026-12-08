@@ -52,7 +52,6 @@ final class StationMonitor {
     var onReading: (Reading) -> Void = { _ in }
     var onError: (String) -> Void = { _ in }
     var onAdaptiveStatus: (String) -> Void = { _ in }
-    var onAdaptiveFailure: (String) -> Void = { _ in }
     /// A station was detected automatically: (id, model, name).
     var onFound: (UUID, String, String) -> Void = { _, _, _ in }
 
@@ -69,6 +68,8 @@ final class StationMonitor {
     private var lastChargingModeRaw: UInt16?
     private var adaptivePolicy: AdaptiveChargingPolicy?
     private var adaptiveEngine = AdaptiveChargingEngine()
+    private var adaptiveRetry = AdaptiveWriteRetry()
+    private var adaptiveGeneration = 0
     private var wake = false
     private var stopped = false
     /// The sleep between polls; cancelled to wake the loop early.
@@ -98,7 +99,9 @@ final class StationMonitor {
 
     func setAdaptivePolicy(_ policy: AdaptiveChargingPolicy?) {
         adaptivePolicy = policy
+        adaptiveGeneration += 1
         adaptiveEngine.reset()
+        adaptiveRetry.reset()
         refresh()
     }
 
@@ -167,6 +170,9 @@ final class StationMonitor {
 
     private func ensureLink() async throws {
         if link?.connected == true { return }
+        // An unexpected disconnect invalidates the qualification window.
+        // A deliberately closed link (keepConnected off) does not.
+        if link != nil { adaptiveEngine.reset() }
         dropLink()
         try await connect()
     }
@@ -240,7 +246,7 @@ final class StationMonitor {
         } catch {
             adaptiveEngine.reset()
             if adaptivePolicy != nil, !stopped {
-                onAdaptiveStatus("Paused · waiting for connection")
+                onAdaptiveStatus("Waiting for connection")
             }
             dropLink()
             // A stale mode (e.g. after a firmware update) must not prevent a fresh scan.
@@ -257,13 +263,20 @@ final class StationMonitor {
         guard !stopped, let policy = adaptivePolicy else { return }
         guard let link, link.connected, link.isEncrypted, profile?.model == "AC70P" else {
             adaptiveEngine.reset()
-            onAdaptiveStatus("Paused · waiting for connection")
+            onAdaptiveStatus("Waiting for connection")
             return
         }
+        adaptiveRetry.observe(reading.chargingMode)
         let decision = adaptiveEngine.evaluate(reading, policy: policy, now: Date(),
                                                pollInterval: options.interval)
         onAdaptiveStatus(decision.status)
         guard let target = decision.target, target != reading.chargingMode else { return }
+        let remaining = adaptiveRetry.remaining(for: target, now: Date())
+        if remaining > 0 {
+            onAdaptiveStatus("Retrying \(target.title) · \(Int(ceil(remaining))) s")
+            return
+        }
+        let generation = adaptiveGeneration
         do {
             try await link.writeAC70PChargingMode(target)
             try await Task.sleep(for: .seconds(1))
@@ -277,18 +290,21 @@ final class StationMonitor {
                 throw BLEError("Station did not confirm the requested charging mode")
             }
             NSLog("[ADAPTIVE-CHARGE] confirmed %@", target.title)
-            if adaptivePolicy == policy {
+            if adaptiveGeneration == generation {
+                adaptiveRetry.reset()
                 onAdaptiveStatus("\(target.title) · confirmed")
             }
         } catch {
             dropLink()
             adaptiveEngine.reset()
             if !stopped {
-                let wasActive = adaptivePolicy != nil
-                adaptivePolicy = nil
-                if wasActive { onAdaptiveFailure(error.localizedDescription) }
+                NSLog("[ADAPTIVE-CHARGE] unconfirmed %@: %@", target.title, error.localizedDescription)
+                if adaptiveGeneration == generation {
+                    adaptiveRetry.recordFailure(for: target, now: Date())
+                    onAdaptiveStatus("Waiting for connection · mode unconfirmed")
+                }
                 onError("Charging mode not confirmed; reconnecting")
-                refresh()
+                // The next normal poll obtains fresh telemetry before any retry.
             }
         }
     }
