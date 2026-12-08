@@ -81,7 +81,11 @@ final class TelegramNotifications: ObservableObject {
     private let native = NativeNotifications()
     @Published private(set) var nativeRequesting = false
     @Published private(set) var nativeStatus = ""
+    private let secretStore = TelegramSecretStore(url: FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BluettiMonitorPersonal/secrets.json"))
     private var cachedToken: String?
+    private var migrationFailure: Error?
     private var nextAttempt = Date.distantPast
     private var failures = 0
 
@@ -124,14 +128,49 @@ final class TelegramNotifications: ObservableObject {
             try TelegramAPI.validate(token: draft)
             return draft
         }
-        if let cachedToken { return cachedToken }
-        guard let saved = try TelegramKeychain.read() else { throw TelegramFailure.missingToken }
-        try TelegramAPI.validate(token: saved)
-        cachedToken = saved
+        guard let saved = try savedToken() else { throw TelegramFailure.missingToken }
         return saved
     }
 
-    func hasSavedToken() -> Bool { (try? token()) != nil }
+    private func savedToken() throws -> String? {
+        if let cachedToken { return cachedToken }
+        do {
+            let record = try secretStore.loadOrMigrate {
+                // Fresh installations do not query Keychain at all.
+                guard !store.config.chatID.isEmpty else { return nil }
+                if let migrationFailure { throw migrationFailure }
+                do {
+                    let legacy = try TelegramKeychain.read()
+                    if let legacy { try TelegramAPI.validate(token: legacy) }
+                    return legacy
+                } catch {
+                    // Do not repeatedly prompt after a denied migration. A new
+                    // token can still be saved explicitly, or retry on relaunch.
+                    migrationFailure = error
+                    throw error
+                }
+            }
+            if let saved = record.telegramBotToken {
+                try TelegramAPI.validate(token: saved)
+                cachedToken = saved
+            }
+            return record.telegramBotToken
+        } catch let error as TelegramSecretStore.StorageError {
+            throw TelegramFailure.localSecrets(error.localizedDescription)
+        }
+    }
+
+    func hasSavedToken() throws -> Bool { try savedToken() != nil }
+
+    private func saveToken(_ token: String?) throws {
+        do {
+            try secretStore.write(.init(telegramBotToken: token))
+        } catch let error as TelegramSecretStore.StorageError {
+            throw TelegramFailure.localSecrets(error.localizedDescription)
+        }
+        cachedToken = token
+        migrationFailure = nil
+    }
 
     func rememberBotUsername(_ username: String) {
         guard store.config.botUsername != username else { return }
@@ -167,8 +206,7 @@ final class TelegramNotifications: ObservableObject {
         }
         if config.enabled || !draft.isEmpty { _ = try token(draft) }
         if !draft.isEmpty {
-            try TelegramKeychain.write(draft)
-            cachedToken = draft
+            try saveToken(draft)
         }
         let resetQueue = !config.enabled || !store.config.enabled ||
             config.chatID != store.config.chatID || !draft.isEmpty
@@ -217,8 +255,8 @@ final class TelegramNotifications: ObservableObject {
 
     func removeCredentials() throws {
         guard !sending else { throw TelegramFailure.deliveryInProgress }
-        try TelegramKeychain.remove()
-        cachedToken = nil
+        // Keep an empty local record so the old Keychain token cannot be reimported.
+        try saveToken(nil)
         // Removing Telegram credentials must not disable local notifications.
         var next = store
         next.config.enabled = false
