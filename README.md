@@ -25,7 +25,7 @@ See [release notes](docs/releases/1.3.0.md) for the changes in 1.3.0.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
-- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, Keychain token storage and queued Telegram delivery.
+- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, private local token storage and queued Telegram delivery.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads, Telegram delivery and macOS notifications are disabled by default.
 
@@ -102,9 +102,9 @@ Settings → Notifications includes a step-by-step setup guide. Telegram notific
 3. Press **Start** in the bot's private chat and send any message. Back in the app, click **Detect Chat** and select your own chat with **Use**. Chat ID can also be entered manually.
 4. Click **Send Test** to receive the current station status, then **Save Connection**. Enable Telegram notifications, select your events and click **Save Settings**.
 
-The Telegram section shows the saved bot, Keychain status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old Telegram queue. **Remove credentials** disables Telegram and removes its token and queue without disabling macOS notifications.
+The Telegram section shows the saved bot, local token status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old Telegram queue. **Remove credentials** disables Telegram and removes its token and queue without disabling macOS notifications.
 
-Keep the bot token private. It is stored in macOS Keychain after saving.
+Keep the bot token private. Starting with 1.3.1, it is stored in `~/Library/Application Support/BluettiMonitorPersonal/secrets.json` (owner-only permissions `0600`, plaintext). The app creates this file automatically when credentials are first accessed or saved. Existing connections import the Keychain token once, with permission if requested; a fresh installation does not access Keychain. You may also set up the bot again if migration fails. The old Keychain entry remains untouched for downgrade compatibility; removing credentials empties the local record and prevents reimport. Do not share this file or include it in public backups or source control. Other processes running as your account can read it. Restart the app after manual changes. To invalidate a compromised token, revoke it with BotFather.
 
 The detector uses normalized AC input voltage, not input watts. It confirms changes over 15 seconds by default (at least two readings), establishes the initial state silently, and never interprets missing BLE data as an outage. State and up to 100 queued events persist locally. Messages include the observed event time; a confirmed outage start is retained across monitoring gaps and restarts; the elapsed observation window is then marked approximate, not a verified continuous outage. Duration remains unknown if the start was never observed. Network and rate-limit errors are retried; permanent API errors require correction and Retry. Telegram cannot guarantee exactly-once delivery after an ambiguous network failure. The Mac and internet connection must be available for immediate delivery. AC input loss can also mean an upstream relay disconnected the station, rather than a utility outage.
 
@@ -130,7 +130,7 @@ swift test
 open "build/Bluetti Monitor.app"
 ```
 
-The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-<version>.zip`. Local builds are ad-hoc signed by default; configure a [persistent local signing identity](docs/LOCAL_SIGNING.md) to reduce repeated Keychain and Bluetooth authorization prompts during development. Developer ID signing and notarization are not configured for this fork's published release.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-<version>.zip`. Local builds are ad-hoc signed by default; configure a [persistent local signing identity](docs/LOCAL_SIGNING.md) to reduce repeated Bluetooth and other system authorization prompts during development. Developer ID signing and notarization are not configured for this fork's published release.
 
 On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
