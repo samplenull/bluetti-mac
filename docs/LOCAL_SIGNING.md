@@ -58,9 +58,10 @@ open "build/Bluetti Monitor.app"
 ~~~
 
 The script uses the configured identity automatically for local builds.
-The bundle identifier remains unchanged. On the first locally signed launch,
-grant Bluetooth access and approve access to the existing Telegram token if
-prompted. The token is not migrated out of Keychain or copied into a file.
+The bundle identifier remains unchanged. On the first locally signed launch, grant Bluetooth access if prompted.
+Starting with 1.3.1, Telegram credentials use a local owner-only plaintext
+configuration file independently of the signature. A prior Keychain token may
+require one last authorization for migration; see the README.
 
 Quit the running app before replacing it. Verify the designated requirement
 after two different builds:
@@ -70,7 +71,7 @@ codesign -d -r- "build/Bluetti Monitor.app"
 codesign --verify --strict "build/Bluetti Monitor.app"
 ~~~
 
-The designated requirement should stay the same. Keychain and Bluetooth
+The designated requirement should stay the same. Bluetooth and other system
 authorization must still be verified on the actual Mac; there is no guarantee
 that every macOS permission will survive every kind of update.
 
