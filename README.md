@@ -130,13 +130,13 @@ swift test
 open "build/Bluetti Monitor.app"
 ```
 
-The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-1.3.0.zip`. The local build is ad-hoc signed. Developer ID signing and notarization are not configured for this fork's published release.
+The build produces `build/Bluetti Monitor.app` and `build/BluettiMonitor-<version>.zip`. Local builds are ad-hoc signed by default; configure a [persistent local signing identity](docs/LOCAL_SIGNING.md) to reduce repeated Keychain and Bluetooth authorization prompts during development. Developer ID signing and notarization are not configured for this fork's published release.
 
 On first launch, allow Bluetooth access. Close the official BLUETTI phone app if the station is already connected to it. Select a station in **Settings → Station** if automatic discovery does not find the desired device.
 
 To install permanently, quit the app, move it to `/Applications`, then enable **Launch at login** in **Settings → General** if desired.
 
-For a universal Apple silicon / Intel build, use `UNIVERSAL=1 ./scripts/build-app.sh`.
+For a universal Apple silicon / Intel distribution build, use `UNIVERSAL=1 ./scripts/build-app.sh`. It ignores the optional local signing identity; locally signed archives have a separate `-local.zip` suffix.
 
 The release version is set in `Resources/Info.plist`. The build script derives the bundle build number from `git rev-list --count HEAD` and records the Git revision and UTC build time. These appear in Settings → About. Rebuilding the same commit keeps its build number; different branches may share a number, so use the revision to identify the exact source. Shallow clones count only available commits. Source archives without Git metadata retain the build number from the source plist. The script does not modify tracked files.
 
