@@ -60,7 +60,7 @@ public struct AdaptiveChargingEngine: Sendable {
         guard policy.isValid, reading.model == "AC70P", let current = reading.chargingMode,
               age >= 0, age <= maxGap else {
             reset()
-            return .init(target: nil, status: "Paused · waiting for fresh data")
+            return .init(target: nil, status: "Waiting for fresh data")
         }
         let soc = reading.soc.flatMap { (0...100).contains($0) ? $0 : nil }
         let voltage = reading.acInputVoltage.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
@@ -73,13 +73,13 @@ public struct AdaptiveChargingEngine: Sendable {
                 return .init(target: .standard, status: "Battery threshold reached · Standard")
             }
             guard voltage != nil, soc != nil else {
-                return .init(target: nil, status: "Paused · waiting for fresh data")
+                return .init(target: nil, status: "Waiting for fresh data")
             }
             return .init(target: nil, status: "Turbo · holding")
         }
         guard let voltage, voltage > 0, let soc else {
             reset()
-            return .init(target: nil, status: "Paused · waiting for grid and battery data")
+            return .init(target: nil, status: "Waiting for grid and battery data")
         }
         if current == .silent {
             reset()
@@ -112,5 +112,34 @@ public struct AdaptiveChargingEngine: Sendable {
             return .init(target: .turbo, status: "Grid ready · Turbo")
         }
         return .init(target: nil, status: "Waiting for grid · \(max(0, Int(ceil(Double(policy.stableSeconds) - elapsed)))) s")
+    }
+}
+
+
+/// Rate-limits repeated unconfirmed writes without disabling the user's policy.
+/// A failed Turbo command never delays a downshift to Standard.
+public struct AdaptiveWriteRetry: Sendable {
+    private var failedTarget: ChargingMode?
+    private var failures = 0
+    private var retryAt = Date.distantPast
+
+    public init() {}
+
+    public mutating func reset() { self = Self() }
+
+    public mutating func observe(_ actual: ChargingMode?) {
+        if let actual, actual == failedTarget { reset() }
+    }
+
+    public func remaining(for target: ChargingMode, now: Date) -> TimeInterval {
+        guard target == failedTarget else { return 0 }
+        return max(0, retryAt.timeIntervalSince(now))
+    }
+
+    public mutating func recordFailure(for target: ChargingMode, now: Date) {
+        if failedTarget != target { reset() }
+        failedTarget = target
+        failures = min(5, failures + 1)
+        retryAt = now.addingTimeInterval(min(30, pow(2, Double(failures))))
     }
 }
