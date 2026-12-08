@@ -64,7 +64,9 @@ struct PowerFlowView: View {
                 draw(&context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
             }
         }
-        .frame(height: 222)
+        // Keep the ring, nodes and typography at their original sizes.
+        // The shorter canvas only removes excess vertical connector space.
+        .frame(height: 188)
         .accessibilityElement()
         .accessibilityLabel(accessibilityText)
     }
