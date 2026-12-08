@@ -260,9 +260,11 @@ private struct MenuContent: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
-            Divider()
-            PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
+            VStack(alignment: .leading, spacing: 6) {
+                header
+                Divider()
+                PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
+            }
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
             // Keep the chart mounted even without voltage telemetry. In
@@ -312,18 +314,18 @@ private struct MenuContent: View, Equatable {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Group {
                 if let picture = state.picture {
                     Image(nsImage: picture).resizable().scaledToFit()
                 } else {
                     Image(systemName: "bolt.batteryblock.fill")
                         .resizable().scaledToFit()
-                        .padding(10)
+                        .padding(7)
                         .foregroundStyle(Color.flowGreen)
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.title).font(.headline)
                 Text(state.status).font(.caption).foregroundStyle(.secondary)
