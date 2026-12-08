@@ -140,17 +140,18 @@ struct SettingsView: View {
                 Text("Automatically switches between Standard and Turbo.")
             }
             .toggleStyle(.switch)
+            .tint(.purple)
             .disabled(!model.adaptiveEnabled && !model.canEnableAdaptive)
             if model.adaptiveEnabled {
                 LabeledContent("Current mode", value: model.isStale ? "Unavailable" : (model.reading?.chargingMode?.title ?? "Unavailable"))
-                Text(model.adaptiveStatus)
+                Text(model.isStale ? "Waiting for connection" : model.adaptiveStatus)
                     .font(.caption).foregroundStyle(.secondary)
             } else if !model.canEnableAdaptive {
                 Text("Connect to an AC70P to enable Adaptive.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Selecting a manual mode turns Adaptive off. Adaptive is also off after restarting the app.")
+            Text("Bluetooth interruptions do not turn Adaptive off. Selecting a manual mode, changing connection settings or restarting the app turns it off.")
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
