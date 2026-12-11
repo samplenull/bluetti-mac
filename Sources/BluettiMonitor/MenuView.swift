@@ -183,6 +183,7 @@ struct MenuState: Equatable {
     var connected: Bool
     var busy: Bool
     var adaptiveEnabled: Bool
+    var canEnableAdaptive: Bool
     var adaptiveStatus: String
     var animate: Bool
     var chart: ChartData
@@ -238,6 +239,7 @@ struct MenuView: View {
             connected: model.connected,
             busy: model.busy,
             adaptiveEnabled: model.adaptiveEnabled,
+            canEnableAdaptive: model.canEnableAdaptive,
             adaptiveStatus: model.adaptiveStatus,
             animate: visible,
             chart: model.chartData(range: model.chartRange),
@@ -258,9 +260,11 @@ private struct MenuContent: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
-            Divider()
-            PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
+            VStack(alignment: .leading, spacing: 6) {
+                header
+                Divider()
+                PowerFlowView(reading: state.reading, stale: state.stale, animate: state.animate)
+            }
             HistoryChartView(data: state.chart,
                              range: Binding(get: { state.chart.range }, set: { model.chartRange = $0 }))
             // Keep the chart mounted even without voltage telemetry. In
@@ -272,7 +276,7 @@ private struct MenuContent: View, Equatable {
                              liveVoltage: state.stale ? nil : state.reading?.acInputVoltage,
                              maxGap: state.voltageGap,
                              lowVoltage: state.voltageLow, highVoltage: state.voltageHigh)
-            if state.reading?.model == "AC70P" {
+            if state.reading?.model == "AC70P" || state.adaptiveEnabled {
                 chargingModeControl
             }
             if let mode = state.reading?.acMode {
@@ -310,18 +314,18 @@ private struct MenuContent: View, Equatable {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Group {
                 if let picture = state.picture {
                     Image(nsImage: picture).resizable().scaledToFit()
                 } else {
                     Image(systemName: "bolt.batteryblock.fill")
                         .resizable().scaledToFit()
-                        .padding(10)
+                        .padding(7)
                         .foregroundStyle(Color.flowGreen)
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.title).font(.headline)
                 Text(state.status).font(.caption).foregroundStyle(.secondary)
@@ -351,16 +355,9 @@ private struct MenuContent: View, Equatable {
                 if state.busy {
                     ProgressView().controlSize(.small)
                 } else {
-                    Text(state.adaptiveEnabled
-                         ? "Adaptive · \(current?.title ?? "Unavailable")"
-                         : (current?.title ?? "Unavailable"))
+                    Text(current?.title ?? "Unavailable")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            if state.adaptiveEnabled || state.adaptiveStatus.hasPrefix("Stopped") {
-                Text(state.adaptiveStatus)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(2)
             }
             HStack(spacing: 6) {
                 ForEach([ChargingMode.silent, .standard, .turbo], id: \.rawValue) { mode in
@@ -368,20 +365,62 @@ private struct MenuContent: View, Equatable {
                         title: mode.title,
                         symbol: mode == .silent ? "moon.stars.fill" : mode == .standard ? "bolt.circle.fill" : "bolt.fill",
                         tint: mode == .silent ? .blue : mode == .standard ? .flowGreen : .orange,
-                        selected: current == mode && !state.adaptiveEnabled
+                        selected: current == mode
                     ) {
                         model.setChargingMode(mode)
                     }
                     .disabled(unavailable)
                 }
-                chargingModeTile(title: "Adaptive", symbol: "slider.horizontal.3", tint: .purple, selected: state.adaptiveEnabled) {
-                    if state.adaptiveEnabled { model.disableAdaptive() }
-                    else { model.enableAdaptive() }
-                }
-                .disabled(!state.adaptiveEnabled && unavailable)
-                .help(state.adaptiveEnabled ? "Stop adaptive charging" : "Enable adaptive charging policy")
             }
+            adaptiveControl
         }
+    }
+
+    private var adaptiveControl: some View {
+        let enabled = state.adaptiveEnabled
+        let description = enabled
+            ? (!state.connected || state.stale ? "Waiting for connection" : state.adaptiveStatus)
+            : "Automatic Standard / Turbo"
+        return HStack(spacing: 10) {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.purple)
+                .frame(width: 34, height: 34)
+                .background(Color.purple.opacity(enabled ? 0.16 : 0.08),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Adaptive charging")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(enabled ? Color.purple : Color.primary)
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            Toggle("Adaptive charging", isOn: Binding(
+                get: { state.adaptiveEnabled },
+                set: { value in
+                    if value { model.enableAdaptive() }
+                    else { model.disableAdaptive() }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(.purple)
+            .disabled(!enabled && !state.canEnableAdaptive)
+            .help(enabled ? "Stop automatic charging control" : "Enable automatic charging control")
+        }
+        .padding(9)
+        .background(Color.purple.opacity(enabled ? 0.11 : 0.035),
+                    in: RoundedRectangle(cornerRadius: 9))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(Color.purple.opacity(enabled ? 0.72 : 0.18),
+                              lineWidth: enabled ? 1.5 : 1)
+        }
+        .animation(.easeOut(duration: 0.15), value: enabled)
     }
 
     private func chargingModeTile(title: String, symbol: String, tint: Color, selected: Bool,

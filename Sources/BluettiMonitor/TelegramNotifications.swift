@@ -53,6 +53,8 @@ private struct PendingTelegramMessage: Codable {
     let text: String
     // Optional for compatibility with queued plain-text messages from older builds.
     var parseMode: String? = nil
+    // Optional so queued 1.3.0 messages retain their original formatting.
+    var observedAt: Date? = nil
 }
 
 private struct NotificationStore: Codable {
@@ -79,7 +81,11 @@ final class TelegramNotifications: ObservableObject {
     private let native = NativeNotifications()
     @Published private(set) var nativeRequesting = false
     @Published private(set) var nativeStatus = ""
+    private let secretStore = TelegramSecretStore(url: FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BluettiMonitorPersonal/secrets.json"))
     private var cachedToken: String?
+    private var migrationFailure: Error?
     private var nextAttempt = Date.distantPast
     private var failures = 0
 
@@ -172,6 +178,7 @@ final class TelegramNotifications: ObservableObject {
         }
     }
 
+
     var config: TelegramConfig { store.config }
     var pendingCount: Int { store.queue.count }
     var confirmed: GridPresence? { store.snapshot.confirmed }
@@ -211,14 +218,49 @@ final class TelegramNotifications: ObservableObject {
             try TelegramAPI.validate(token: draft)
             return draft
         }
-        if let cachedToken { return cachedToken }
-        guard let saved = try TelegramKeychain.read() else { throw TelegramFailure.missingToken }
-        try TelegramAPI.validate(token: saved)
-        cachedToken = saved
+        guard let saved = try savedToken() else { throw TelegramFailure.missingToken }
         return saved
     }
 
-    func hasSavedToken() -> Bool { (try? token()) != nil }
+    private func savedToken() throws -> String? {
+        if let cachedToken { return cachedToken }
+        do {
+            let record = try secretStore.loadOrMigrate {
+                // Fresh installations do not query Keychain at all.
+                guard !store.config.chatID.isEmpty else { return nil }
+                if let migrationFailure { throw migrationFailure }
+                do {
+                    let legacy = try TelegramKeychain.read()
+                    if let legacy { try TelegramAPI.validate(token: legacy) }
+                    return legacy
+                } catch {
+                    // Do not repeatedly prompt after a denied migration. A new
+                    // token can still be saved explicitly, or retry on relaunch.
+                    migrationFailure = error
+                    throw error
+                }
+            }
+            if let saved = record.telegramBotToken {
+                try TelegramAPI.validate(token: saved)
+                cachedToken = saved
+            }
+            return record.telegramBotToken
+        } catch let error as TelegramSecretStore.StorageError {
+            throw TelegramFailure.localSecrets(error.localizedDescription)
+        }
+    }
+
+    func hasSavedToken() throws -> Bool { try savedToken() != nil }
+
+    private func saveToken(_ token: String?) throws {
+        do {
+            try secretStore.write(.init(telegramBotToken: token))
+        } catch let error as TelegramSecretStore.StorageError {
+            throw TelegramFailure.localSecrets(error.localizedDescription)
+        }
+        cachedToken = token
+        migrationFailure = nil
+    }
 
     func rememberBotUsername(_ username: String) {
         guard store.config.botUsername != username else { return }
@@ -258,8 +300,7 @@ final class TelegramNotifications: ObservableObject {
         }
         if config.enabled || !draft.isEmpty { _ = try token(draft) }
         if !draft.isEmpty {
-            try TelegramKeychain.write(draft)
-            cachedToken = draft
+            try saveToken(draft)
         }
         if config.enabled != store.config.enabled || config.chatID != store.config.chatID || !draft.isEmpty {
             resetCommands()
@@ -311,8 +352,8 @@ final class TelegramNotifications: ObservableObject {
 
     func removeCredentials() throws {
         guard !sending else { throw TelegramFailure.deliveryInProgress }
-        try TelegramKeychain.remove()
-        cachedToken = nil
+        // Keep an empty local record so the old Keychain token cannot be reimported.
+        try saveToken(nil)
         resetCommands()
         // Removing Telegram credentials must not disable local notifications.
         var next = store
@@ -363,15 +404,15 @@ final class TelegramNotifications: ObservableObject {
 
     func testNative(reading: Reading?, stale: Bool) {
         guard nativeEnabled else { return }
-        sendNative(title: TelegramMessageFormatter.nativeStatusTitle, html: TelegramMessageFormatter.status(reading: reading, stale: stale))
+        sendNative(NativeMessageFormatter.status(reading: reading, stale: stale))
     }
 
-    private func sendNative(title: String, html: String) {
+    private func sendNative(_ message: NativeNotificationMessage) {
         guard nativeEnabled else { return }
         Task { @MainActor [weak self] in
             guard let self, self.nativeEnabled else { return }
             do {
-                try await self.native.send(title: title, body: TelegramMessageFormatter.nativeBody(html))
+                try await self.native.send(title: message.title, body: message.body, critical: message.critical)
                 self.nativeStatus = ""
             } catch {
                 self.nativeStatus = "macOS notification failed: \(error.localizedDescription)"
@@ -424,12 +465,13 @@ final class TelegramNotifications: ObservableObject {
                                      maxGap: max(10, interval * 3))
         if let event {
             let lost = event.presence == .offline
-            let html = TelegramMessageFormatter.event(event, reading: reading)
             if lost ? config.notifyLost : config.notifyRestored {
-                enqueue(PendingTelegramMessage(presence: event.presence, text: html, parseMode: "HTML"))
+                enqueue(PendingTelegramMessage(presence: event.presence,
+                    text: TelegramMessageFormatter.event(event, reading: reading),
+                    parseMode: "HTML", observedAt: event.observedAt))
             }
             if lost ? config.localRoutes.lost : config.localRoutes.restored {
-                sendNative(title: TelegramMessageFormatter.nativeGridTitle(event.presence), html: html)
+                sendNative(NativeMessageFormatter.event(event, reading: reading))
             }
         }
         // Missing power telemetry cannot establish discharging.
@@ -445,14 +487,14 @@ final class TelegramNotifications: ObservableObject {
                                                fullEnabled: config.enabled && telegram.full) {
             enqueue(PendingTelegramMessage(batteryLevel: level,
                                           text: TelegramMessageFormatter.battery(level, reading: reading),
-                                          parseMode: "HTML"))
+                                          parseMode: "HTML", observedAt: reading.updated))
         }
         if let level = nativeBatteryDetector.observe(soc: reading.soc, activity: activity,
                                                      warning: config.warningPercent, critical: config.criticalPercent,
                                                      warningEnabled: nativeEnabled && local.warning,
                                                      criticalEnabled: nativeEnabled && local.critical,
                                                      fullEnabled: nativeEnabled && local.full) {
-            sendNative(title: TelegramMessageFormatter.nativeBatteryTitle(level), html: TelegramMessageFormatter.battery(level, reading: reading))
+            sendNative(NativeMessageFormatter.battery(level, reading: reading))
         }
         updateSnapshot()
         pump()
@@ -476,7 +518,8 @@ final class TelegramNotifications: ObservableObject {
             do {
                 let token = try self.token()
                 let chat = try TelegramAPI.chatID(self.config.chatID)
-                try await TelegramAPI.send(token: token, chat: chat, text: item.text, parseMode: item.parseMode)
+                let text = TelegramMessageFormatter.forDelivery(item.text, observedAt: item.observedAt)
+                try await TelegramAPI.send(token: token, chat: chat, text: text, parseMode: item.parseMode)
                 self.store.queue.removeAll { $0.id == item.id }
                 self.persist()
                 self.failures = 0

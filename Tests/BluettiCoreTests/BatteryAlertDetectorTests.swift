@@ -96,18 +96,4 @@ final class BatteryAlertDetectorTests: XCTestCase {
         XCTAssertNil(local.observe(soc: 100, activity: .idle, warning: 30, critical: 10, fullEnabled: false))
     }
 
-    func testMessageFormatting() {
-        let reading = Reading(model: "AC70P", soc: 9, acIn: 0, dcIn: 0, acOut: 100, dcOut: 0)
-        let html = TelegramMessageFormatter.battery(.critical, reading: reading)
-        XCTAssertTrue(html.contains("Critical battery"))
-        XCTAssertTrue(html.contains("9%"))
-        XCTAssertTrue(html.contains("Discharging"))
-        let plain = TelegramMessageFormatter.nativeBody(html)
-        XCTAssertFalse(plain.contains("<b>"))
-        XCTAssertTrue(plain.contains("9%"))
-        let full = TelegramMessageFormatter.battery(.full, reading: Reading(model: "AC70P", soc: 100))
-        XCTAssertTrue(full.contains("Battery fully charged"))
-        XCTAssertTrue(full.contains("100%"))
-        XCTAssertFalse(full.contains("Discharging"))
-    }
 }

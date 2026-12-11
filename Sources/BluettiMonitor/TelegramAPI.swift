@@ -3,6 +3,7 @@ import Security
 
 enum TelegramFailure: LocalizedError {
     case invalidToken, missingToken, invalidChat, keychain(OSStatus)
+    case localSecrets(String)
     case network, rejected(Int, retryAfter: Int?), malformed
     case deliveryInProgress
 
@@ -11,7 +12,8 @@ enum TelegramFailure: LocalizedError {
         case .invalidToken: return "Invalid bot token format."
         case .missingToken: return "Enter a bot token first."
         case .invalidChat: return "Enter a numeric Chat ID."
-        case .keychain(let status): return "Keychain access failed (\(status))."
+        case .keychain(let status): return "Could not import the old Keychain token (\(status)). Allow access once or set up your bot again."
+        case .localSecrets(let message): return message
         case .network: return "Could not reach Telegram."
         case .rejected(let code, _):
             switch code {
@@ -37,6 +39,7 @@ enum TelegramFailure: LocalizedError {
     }
 }
 
+/// Read-only migration from releases before 1.3.1.
 enum TelegramKeychain {
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -58,26 +61,6 @@ enum TelegramKeychain {
         return token
     }
 
-    static func write(_ token: String) throws {
-        let data = Data(token.utf8)
-        let update = SecItemUpdate(query as CFDictionary,
-                                   [kSecValueData as String: data] as CFDictionary)
-        if update == errSecItemNotFound {
-            var q = query
-            q[kSecValueData as String] = data
-            let status = SecItemAdd(q as CFDictionary, nil)
-            guard status == errSecSuccess else { throw TelegramFailure.keychain(status) }
-        } else if update != errSecSuccess {
-            throw TelegramFailure.keychain(update)
-        }
-    }
-
-    static func remove() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw TelegramFailure.keychain(status)
-        }
-    }
 }
 
 /// Do not follow redirects containing a token-bearing request URL.

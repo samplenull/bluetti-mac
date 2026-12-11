@@ -59,7 +59,7 @@ struct NotificationSettingsView: View {
                     Text(savedToken ? "Saved bot" : "Not connected").foregroundStyle(.secondary)
                 }
             }
-            LabeledContent("Token", value: savedToken ? "Saved in Keychain" : "Not saved")
+            LabeledContent("Token", value: savedToken ? "Saved locally" : "Not saved")
             LabeledContent("Chat ID", value: service.config.chatID.isEmpty ? "Not selected" : service.config.chatID)
             if let editing {
                 editor(editing)
@@ -87,7 +87,12 @@ struct NotificationSettingsView: View {
             guard !initialized else { return }
             initialized = true
             config = service.config
-            savedToken = service.hasSavedToken()
+            do {
+                savedToken = try service.hasSavedToken()
+            } catch {
+                savedToken = false
+                report(error)
+            }
             showGuide = !hasConnection
             if hasConnection && config.botUsername == nil { verifySavedBot() }
         }
@@ -104,7 +109,7 @@ struct NotificationSettingsView: View {
                     step("3. Find your chat", "Press Start, send any message to the bot, click Detect Chat and select your own chat with Use.")
                     step("4. Test and enable", "Click Send Test. When the message arrives, click Save Connection. Enable notifications, choose your events and click Save Settings.")
                     step("Change a destination", "Change Bot replaces the token; Change Chat keeps your bot. Test and save the new destination. Cancel keeps the existing connection.")
-                    Text("Keep your token private. The Mac must be running, connected to the station and online for immediate delivery. No separate server is required.")
+                    Text("The token is stored in a private local configuration file, not encrypted. Keep it out of shared backups and repositories. The Mac must be running, connected to the station and online for immediate delivery. No separate server is required.")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)
@@ -366,7 +371,7 @@ struct NotificationSettingsView: View {
         guard editing == nil || canSaveConnection else { return }
         do {
             try service.configure(config, draftToken: draft)
-            savedToken = service.hasSavedToken()
+            savedToken = try service.hasSavedToken()
             cancel()
             showGuide = !hasConnection
             result = config.enabled || service.nativeEnabled ? "Settings saved. Notifications enabled." :
