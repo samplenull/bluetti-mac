@@ -89,6 +89,96 @@ final class TelegramNotifications: ObservableObject {
     private var nextAttempt = Date.distantPast
     private var failures = 0
 
+    @Published private(set) var commandStatus = ""
+    private var commandTask: Task<Void, Never>?
+    private var commandGeneration = 0
+    private var commandOffset: Int64?
+    private var nextCommandAttempt = Date.distantPast
+    private var commandFailures = 0
+    private var menuRegistered = false
+    private var nextMenuAttempt = Date.distantPast
+    private var editingChat = false
+    private var discoveries = 0
+
+    func setChatEditing(_ editing: Bool) {
+        guard editingChat != editing else { return }
+        editingChat = editing
+        commandGeneration += 1
+        if !editing { nextCommandAttempt = .distantPast }
+    }
+
+    private func resetCommands() {
+        commandGeneration += 1
+        commandOffset = nil
+        nextCommandAttempt = .distantPast
+        commandFailures = 0
+        menuRegistered = false
+        nextMenuAttempt = .distantPast
+        commandStatus = ""
+    }
+
+    /// One incoming request at a time; independent of the outgoing event queue.
+    func pollCommands(statusMessage: @escaping @MainActor () -> String) {
+        guard config.enabled, !editingChat, discoveries == 0, commandTask == nil,
+              Date() >= nextCommandAttempt else { return }
+        let generation = commandGeneration
+        commandTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.commandTask = nil }
+            do {
+                let token = try self.token()
+                let chat = try TelegramAPI.chatID(self.config.chatID)
+                guard chat > 0 else { throw TelegramFailure.invalidChat }
+                if !self.menuRegistered && Date() >= self.nextMenuAttempt {
+                    self.nextMenuAttempt = Date().addingTimeInterval(60)
+                    do {
+                        try await TelegramAPI.registerStatusCommand(token: token, chat: chat)
+                        guard self.commandGeneration == generation else { return }
+                        self.menuRegistered = true
+                    } catch {
+                        // Typed /status still works if command menu registration fails.
+                        guard self.commandGeneration == generation else { return }
+                    }
+                }
+                guard self.commandGeneration == generation else { return }
+                let updates = try await TelegramAPI.updates(token: token, offset: self.commandOffset)
+                guard self.commandGeneration == generation else { return }
+                self.commandFailures = 0
+                self.nextCommandAttempt = .distantPast
+                if !self.commandStatus.isEmpty { self.commandStatus = "" }
+
+                // Empty response acknowledges the previous batch. Avoid keeping an
+                // old offset indefinitely (Telegram may randomize IDs after inactivity).
+                if updates.isEmpty {
+                    self.commandOffset = nil
+                    return
+                }
+                for update in updates.sorted(by: { $0.update_id < $1.update_id }) {
+                    guard self.commandGeneration == generation else { return }
+                    if let offset = self.commandOffset, update.update_id < offset { continue }
+                    self.commandOffset = update.update_id + 1
+                    guard let message = update.message,
+                          TelegramStatusCommand.matches(text: message.text, chatID: message.chat.id,
+                              chatType: message.chat.type, authorizedChatID: chat,
+                              botUsername: self.config.botUsername,
+                              messageDate: message.date.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                              now: Date()) else { continue }
+                    // A failed reply is not queued or retried with an outdated snapshot.
+                    try await TelegramAPI.send(token: token, chat: chat, text: statusMessage(), parseMode: "HTML")
+                }
+            } catch {
+                guard self.commandGeneration == generation else { return }
+                let failure = error as? TelegramFailure
+                self.commandFailures = min(5, self.commandFailures + 1)
+                let backoff = min(300, 30 * pow(2, Double(self.commandFailures - 1)))
+                self.nextCommandAttempt = Date().addingTimeInterval(max(backoff, failure?.retryDelay ?? 0))
+                let message = "Status commands: " + (failure?.errorDescription ?? "Telegram request failed.")
+                if self.commandStatus != message { self.commandStatus = message }
+            }
+        }
+    }
+
+
     var config: TelegramConfig { store.config }
     var pendingCount: Int { store.queue.count }
     var confirmed: GridPresence? { store.snapshot.confirmed }
@@ -183,13 +273,19 @@ final class TelegramNotifications: ObservableObject {
     }
 
     func privateChats(draftToken: String) async throws -> [TelegramPrivateChat] {
-        try await TelegramAPI.privateChats(token: token(draftToken))
+        discoveries += 1
+        commandGeneration += 1
+        defer { discoveries -= 1 }
+        if let commandTask { await commandTask.value }
+        return try await TelegramAPI.privateChats(token: token(draftToken))
     }
 
     func test(draftToken: String, chatID: String, reading: Reading?, stale: Bool) async throws {
         let resolved = try token(draftToken)
         let id = try TelegramAPI.chatID(chatID)
-        let text = TelegramMessageFormatter.status(reading: reading, stale: stale)
+        let text = TelegramMessageFormatter.status(reading: reading, stale: stale,
+                                                   warningPercent: config.warningPercent,
+                                                   criticalPercent: config.criticalPercent)
         try await TelegramAPI.send(token: resolved, chat: id, text: text, parseMode: "HTML")
     }
 
@@ -207,6 +303,9 @@ final class TelegramNotifications: ObservableObject {
         if config.enabled || !draft.isEmpty { _ = try token(draft) }
         if !draft.isEmpty {
             try saveToken(draft)
+        }
+        if config.enabled != store.config.enabled || config.chatID != store.config.chatID || !draft.isEmpty {
+            resetCommands()
         }
         let resetQueue = !config.enabled || !store.config.enabled ||
             config.chatID != store.config.chatID || !draft.isEmpty
@@ -257,6 +356,7 @@ final class TelegramNotifications: ObservableObject {
         guard !sending else { throw TelegramFailure.deliveryInProgress }
         // Keep an empty local record so the old Keychain token cannot be reimported.
         try saveToken(nil)
+        resetCommands()
         // Removing Telegram credentials must not disable local notifications.
         var next = store
         next.config.enabled = false

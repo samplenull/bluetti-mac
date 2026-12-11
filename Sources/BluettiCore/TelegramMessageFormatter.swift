@@ -69,17 +69,37 @@ enum NotificationText {
 
 /// Telegram's supported HTML subset. Dynamic text is escaped before insertion.
 public enum TelegramMessageFormatter {
-    public static func status(reading: Reading?, stale: Bool) -> String {
-        var lines = [heading("📊", model: reading, event: "Status · Test")]
+    public static func status(reading: Reading?, stale: Bool, test: Bool = true,
+                              adaptive: Bool = false, warningPercent: Int = 30,
+                              criticalPercent: Int = 10) -> String {
+        let icon = statusIcon(reading, stale: stale, warningPercent: warningPercent,
+                              criticalPercent: criticalPercent)
+        var lines = [heading(icon, model: reading, event: test ? "Status · Test" : "Status")]
         guard let reading else { return (lines + ["Station data unavailable"]).joined(separator: "\n") }
-        guard !stale else {
+        if stale && test {
             return (lines + ["Live data unavailable", "Last reading: \(escape(NotificationText.timestamp(reading.updated)))"]).joined(separator: "\n")
         }
+        if !test {
+            lines.append("")
+            if stale { lines.append("\(bold("Last known data")) · Live data unavailable") }
+        }
         let voltage = NotificationText.voltage(reading)
-        lines.append("AC input: \(bold(voltage ?? "Unknown"))")
+        if !test, let voltage, let raw = reading.acInputVoltage {
+            lines.append("AC input: \(bold(raw == 0 ? "Offline" : "Online")) · \(bold(voltage))")
+        } else {
+            lines.append("AC input: \(bold(voltage ?? "Unknown"))")
+        }
         lines.append(batteryLine(reading))
         lines.append(powerLine(reading, includeInput: true))
         if let eta = etaLine(reading) { lines.append(eta) }
+        if !test {
+            if let mode = reading.chargingMode {
+                let label = !stale && adaptive ? "Adaptive · " + mode.title : mode.title
+                lines.append("Charging mode: \(bold(label))")
+            }
+            lines.append("")
+            lines.append("\(stale ? "Last reading" : "Updated") · \(escape(NotificationText.timestamp(reading.updated)))")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -118,6 +138,19 @@ public enum TelegramMessageFormatter {
         return text + "\n\nObserved: " + escape(NotificationText.timestamp(observedAt))
     }
 
+    /// Reuse event icons, without treating unknown voltage as an outage.
+    private static func statusIcon(_ reading: Reading?, stale: Bool,
+                                   warningPercent: Int, criticalPercent: Int) -> String {
+        guard !stale, let reading, let voltage = reading.acInputVoltage,
+              voltage.isFinite, voltage >= 0 else { return "⚠️" }
+        if voltage > 0 { return "⚡" }
+        if let soc = reading.soc, soc.isFinite, (0...100).contains(soc) {
+            if soc <= Double(criticalPercent) { return "🚨" }
+            if soc <= Double(warningPercent) { return "🪫" }
+        }
+        return "🔋"
+    }
+
     private static func heading(_ icon: String, model: Reading?, event: String) -> String {
         "\(icon) \(bold(NotificationText.model(model) + " · " + event))"
     }
@@ -135,7 +168,7 @@ public enum TelegramMessageFormatter {
     private static func etaLine(_ reading: Reading) -> String? {
         switch NotificationText.eta(reading) {
         case .toFull(let minutes): return "To full: \(bold("≈ " + formatMinutes(minutes)))"
-        case .toEmpty(let minutes): return "Runtime: \(bold("≈ " + formatMinutes(minutes)))"
+        case .toEmpty(let minutes): return "Time left: \(bold("≈ " + formatMinutes(minutes)))"
         case .charged: return nil
         case nil: return nil
         }
