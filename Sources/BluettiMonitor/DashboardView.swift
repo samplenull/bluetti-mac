@@ -57,23 +57,25 @@ struct DashboardView: View {
 
     private var chargingModeStatus: some View {
         let current = model.isStale ? nil : model.reading?.chargingMode
-        let color: Color = model.adaptiveEnabled ? .purple :
-            current == .silent ? .blue : current == .standard ? .flowGreen :
+        let color: Color = current == .silent ? .blue : current == .standard ? .flowGreen :
             current == .turbo ? .orange : .secondary
-        let symbol = model.adaptiveEnabled ? "slider.horizontal.3" :
-            current == .silent ? "moon.stars.fill" :
+        let symbol = current == .silent ? "moon.stars.fill" :
             current == .standard ? "bolt.circle.fill" : "bolt.fill"
         return HStack(spacing: 8) {
-            Label(model.adaptiveEnabled
-                  ? "Adaptive · \(current?.title ?? "Unavailable")"
-                  : (current?.title ?? "Charging mode unavailable"), systemImage: symbol)
+            Label(current?.title ?? "Charging mode unavailable", systemImage: symbol)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(color)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-            if model.adaptiveEnabled || model.adaptiveStatus.hasPrefix("Stopped") {
-                Text(model.adaptiveStatus)
+            if model.adaptiveEnabled {
+                Label("Adaptive", systemImage: "slider.horizontal.3")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.purple)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                Text(model.isStale ? "Waiting for connection" : model.adaptiveStatus)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

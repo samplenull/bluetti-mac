@@ -1,147 +1,147 @@
 import Foundation
 
+/// Shared, unstyled telemetry for the two independent presentation formats.
+enum NotificationText {
+    static func model(_ reading: Reading?) -> String {
+        guard let model = reading?.model.trimmingCharacters(in: .whitespacesAndNewlines),
+              !model.isEmpty else { return "Bluetti" }
+        return model
+    }
+
+    static func gridTitle(_ presence: GridPresence) -> String {
+        presence == .offline ? "Input Lost" : "Input Restored"
+    }
+
+    static func batteryTitle(_ level: BatteryAlertLevel) -> String {
+        switch level {
+        case .warning: return "Low Battery"
+        case .critical: return "Critical Battery"
+        case .full: return "Fully Charged"
+        }
+    }
+
+    static func battery(_ reading: Reading) -> String {
+        guard let soc = reading.soc, soc.isFinite, (0...100).contains(soc) else { return "—" }
+        return String(format: "%.0f%%", soc)
+    }
+
+    static func voltage(_ reading: Reading) -> String? {
+        guard let v = reading.acInputVoltage, v.isFinite, v >= 0 else { return nil }
+        return String(format: "%.1f V", v)
+    }
+
+    static func power(_ value: Double) -> String? {
+        guard value.isFinite, value >= 0, value < Double(Int.max) else { return nil }
+        return formatPower(value)
+    }
+
+    static func input(_ reading: Reading) -> String? {
+        guard reading.acIn != nil || reading.dcIn != nil else { return nil }
+        return power(reading.totalIn)
+    }
+
+    static func load(_ reading: Reading) -> String? {
+        guard reading.acOut != nil || reading.dcOut != nil else { return nil }
+        return power(reading.totalOut)
+    }
+
+    static func outage(_ event: GridEvent) -> String? {
+        guard let seconds = event.observedOutageDuration, seconds.isFinite,
+              seconds >= 0, seconds / 60 < Double(Int.max) else { return nil }
+        let minutes = Int(seconds / 60)
+        let duration = minutes == 0 ? "< 1 min" : formatMinutes(minutes)
+        return (event.outageDurationEstimated ? "≈ " : "") + duration
+    }
+
+    static func eta(_ reading: Reading) -> Eta? {
+        guard let soc = reading.soc, soc.isFinite, (0...100).contains(soc),
+              reading.totalIn.isFinite, reading.totalOut.isFinite else { return nil }
+        return reading.eta
+    }
+
+    static func timestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "dd MMM · HH:mm:ss"
+        return formatter.string(from: date)
+    }
+}
+
 /// Telegram's supported HTML subset. Dynamic text is escaped before insertion.
 public enum TelegramMessageFormatter {
-    // Semantic Unicode equivalents of the SF Symbols used in Settings.
-    // Keep notification titles consistent across Telegram and macOS.
-    private static func gridIcon(_ presence: GridPresence) -> String {
-        presence == .offline ? "🔌" : "⚡"
-    }
-
-    private static func gridTitle(_ presence: GridPresence) -> String {
-        presence == .offline ? "AC input lost" : "AC input restored"
-    }
-
-    private static func batteryIcon(_ level: BatteryAlertLevel) -> String {
-        switch level {
-        case .warning: return "🪫"
-        case .critical: return "⚠️"
-        case .full: return "🔋"
-        }
-    }
-
-    public static func nativeGridTitle(_ presence: GridPresence) -> String {
-        "\(gridIcon(presence)) \(gridTitle(presence))"
-    }
-
-    public static func nativeBatteryTitle(_ level: BatteryAlertLevel) -> String {
-        "\(batteryIcon(level)) \(level.title)"
-    }
-
-    public static let nativeStatusTitle = "📊 Station status · Test"
-
     public static func status(reading: Reading?, stale: Bool) -> String {
-        var lines = ["📊 <b>Station status</b> · <i>Test</i>"]
-        guard let reading else {
-            lines.append("Station data unavailable")
-            return lines.joined(separator: "\n")
+        var lines = [heading("📊", model: reading, event: "Status · Test")]
+        guard let reading else { return (lines + ["Station data unavailable"]).joined(separator: "\n") }
+        guard !stale else {
+            return (lines + ["Live data unavailable", "Last reading: \(escape(NotificationText.timestamp(reading.updated)))"]).joined(separator: "\n")
         }
-        lines.append("<i>\(escape("Bluetti " + reading.model))</i>")
-        lines.append("")
-        if stale {
-            lines.append("Live data unavailable")
-            lines.append("<i>Last reading · \(escape(timestamp(reading.updated)))</i>")
-        } else {
-            lines.append(gridLine(reading.acInputVoltage))
-            lines.append("")
-            lines.append(contentsOf: details(reading))
-        }
+        let voltage = NotificationText.voltage(reading)
+        lines.append("AC input: \(bold(voltage ?? "Unknown"))")
+        lines.append(batteryLine(reading))
+        lines.append(powerLine(reading, includeInput: true))
+        if let eta = etaLine(reading) { lines.append(eta) }
         return lines.joined(separator: "\n")
     }
 
     public static func event(_ event: GridEvent, reading: Reading) -> String {
         let lost = event.presence == .offline
-        var lines = ["\(gridIcon(event.presence)) <b>\(gridTitle(event.presence))</b>",
-                     "<i>\(escape("Bluetti " + reading.model))</i>", ""]
-        lines.append(gridLine(reading.acInputVoltage, showIcon: false))
+        var lines = [heading(lost ? "🔌" : "⚡", model: reading, event: NotificationText.gridTitle(event.presence))]
         if !lost {
-            let duration = event.observedOutageDuration.flatMap { seconds -> String? in
-                guard seconds.isFinite, seconds >= 0,
-                      seconds / 60 < Double(Int.max) else { return nil }
-                let minutes = Int(seconds / 60)
-                return minutes == 0 ? "less than 1 min" : formatMinutes(minutes)
-            }
-            if let duration {
-                if event.outageDurationEstimated {
-                    lines.append("Outage: <b>≈ \(escape(duration))</b> <i>(monitoring gaps)</i>")
-                } else {
-                    lines.append("Outage: <b>\(escape(duration))</b>")
-                }
-            } else {
-                lines.append("Outage: <b>Unknown</b> <i>(start not observed)</i>")
-            }
+            let duration = NotificationText.outage(event)
+            let explanation = duration == nil ? " (start not observed)" :
+                event.outageDurationEstimated ? " (monitoring gaps)" : ""
+            lines.append("Outage: \(bold(duration ?? "Unknown"))\(explanation)")
+            lines.append("Voltage: \(bold(NotificationText.voltage(reading) ?? "—"))")
         }
         lines.append("")
-        lines.append(contentsOf: details(reading))
-        lines.append("")
-        lines.append("<i>Observed · \(escape(timestamp(event.observedAt)))</i>")
+        lines.append(batteryLine(reading))
+        lines.append(powerLine(reading, includeInput: !lost || reading.totalIn > 0))
+        if let eta = etaLine(reading), !lost || NotificationText.eta(reading) != .charged { lines.append(eta) }
         return lines.joined(separator: "\n")
     }
 
     public static func battery(_ level: BatteryAlertLevel, reading: Reading) -> String {
-        let icon = batteryIcon(level)
-        var lines = ["\(icon) <b>\(escape(level.title))</b>",
-                     "<i>\(escape("Bluetti " + reading.model))</i>", ""]
-        if level != .full { lines.append("Discharging") }
-        lines.append(contentsOf: details(reading))
-        lines.append("")
-        lines.append("<i>Observed · \(escape(timestamp(reading.updated)))</i>")
+        let icon = level == .full ? "🔋" : level == .critical ? "🚨" : "🪫"
+        var lines = [heading(icon, model: reading, event: NotificationText.batteryTitle(level)), "",
+                     batteryLine(reading)]
+        if level != .full {
+            lines.append(powerLine(reading, includeInput: reading.totalIn > 0))
+            if let eta = etaLine(reading) { lines.append(eta) }
+        }
         return lines.joined(separator: "\n")
     }
 
-    /// Reuse the same event details for native notifications without Telegram HTML.
-    public static func nativeBody(_ html: String) -> String {
-        let body = html.split(separator: "\n", omittingEmptySubsequences: false).dropFirst().joined(separator: "\n")
-        return body.replacingOccurrences(of: "<b>", with: "")
-            .replacingOccurrences(of: "</b>", with: "")
-            .replacingOccurrences(of: "<i>", with: "")
-            .replacingOccurrences(of: "</i>", with: "")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Keep the original observation time for messages delivered after an outage.
+    /// Old persisted queue entries already contain their original timestamp.
+    public static func forDelivery(_ text: String, observedAt: Date?, now: Date = Date()) -> String {
+        guard let observedAt, now.timeIntervalSince(observedAt) >= 60 else { return text }
+        return text + "\n\nObserved: " + escape(NotificationText.timestamp(observedAt))
     }
 
-    private static func gridLine(_ voltage: Double?, showIcon: Bool = true) -> String {
-        guard let voltage, voltage.isFinite, voltage >= 0 else {
-            return "AC input: <b>Unknown</b>"
+    private static func heading(_ icon: String, model: Reading?, event: String) -> String {
+        "\(icon) \(bold(NotificationText.model(model) + " · " + event))"
+    }
+
+    private static func batteryLine(_ reading: Reading) -> String {
+        "Battery: \(bold(NotificationText.battery(reading)))"
+    }
+
+    private static func powerLine(_ reading: Reading, includeInput: Bool) -> String {
+        let load = "Load: \(bold(NotificationText.load(reading) ?? "—"))"
+        guard includeInput else { return load }
+        return "Input: \(bold(NotificationText.input(reading) ?? "—")) · \(load)"
+    }
+
+    private static func etaLine(_ reading: Reading) -> String? {
+        switch NotificationText.eta(reading) {
+        case .toFull(let minutes): return "To full: \(bold("≈ " + formatMinutes(minutes)))"
+        case .toEmpty(let minutes): return "Runtime: \(bold("≈ " + formatMinutes(minutes)))"
+        case .charged: return nil
+        case nil: return nil
         }
-        let value = escape(String(format: "%.1f V", voltage))
-        let state = voltage == 0 ? "Offline" : "Online"
-        let icon = gridIcon(voltage == 0 ? .offline : .online) + " "
-        return (showIcon ? icon : "") + "AC input: <b>\(state)</b> · \(value)"
     }
 
-    private static func details(_ reading: Reading) -> [String] {
-        var lines: [String] = []
-        let soc = reading.soc.flatMap { $0.isFinite ? String(format: "%.0f%%", $0) : nil } ?? "—"
-        lines.append("🔋 Battery: <b>\(escape(soc))</b>")
-        let input = reading.acIn == nil && reading.dcIn == nil ? nil : reading.totalIn
-        let output = reading.acOut == nil && reading.dcOut == nil ? nil : reading.totalOut
-        lines.append("⚡ Input: <b>\(escape(power(input)))</b> · Output: <b>\(escape(power(output)))</b>")
-        switch reading.eta {
-        case .toFull(let minutes):
-            lines.append("⏳ To full: <b>≈ \(escape(formatMinutes(minutes)))</b>")
-        case .toEmpty(let minutes):
-            lines.append("⏳ Time left: <b>≈ \(escape(formatMinutes(minutes)))</b>")
-        case .charged:
-            lines.append("Fully charged")
-        case nil: break
-        }
-        return lines
-    }
-
-    private static func power(_ value: Double?) -> String {
-        guard let value, value.isFinite, abs(value) < Double(Int.max) else { return "—" }
-        return formatPower(value)
-    }
-
-    private static func timestamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "dd MMM yyyy · HH:mm:ss ZZZZZ"
-        return formatter.string(from: date)
-    }
+    private static func bold(_ value: String) -> String { "<b>\(escape(value))</b>" }
 
     private static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;")

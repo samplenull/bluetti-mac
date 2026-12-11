@@ -98,4 +98,48 @@ final class AdaptiveChargingTests: XCTestCase {
         let data = try JSONEncoder().encode(migrated)
         XCTAssertEqual(try JSONDecoder().decode(AdaptiveChargingPolicy.self, from: data), migrated)
     }
+
+    func testAdaptiveContinuesAcrossChargingCyclesAndConnectionLoss() {
+        var engine = AdaptiveChargingEngine()
+        var policy = AdaptiveChargingPolicy()
+        policy.turboStartSOC = 60
+        let stop = reading(0, .turbo, 230, 80)
+        XCTAssertEqual(engine.evaluate(stop, policy: policy, now: stop.updated, pollInterval: 3).target, .standard)
+
+        let charged = reading(3, .standard, 230, 100)
+        XCTAssertNil(engine.evaluate(charged, policy: policy, now: charged.updated, pollInterval: 3).target)
+        let disconnected = reading(6, .standard, nil, 60)
+        XCTAssertNil(engine.evaluate(disconnected, policy: policy, now: disconnected.updated, pollInterval: 3).target)
+        engine.reset()
+        for t in stride(from: 120, to: 150, by: 3) {
+            let r = reading(t, .standard, 230, 60)
+            XCTAssertNil(engine.evaluate(r, policy: policy, now: r.updated, pollInterval: 3).target)
+        }
+        let ready = reading(150, .standard, 230, 60)
+        XCTAssertEqual(engine.evaluate(ready, policy: policy, now: ready.updated, pollInterval: 3).target, .turbo)
+    }
+
+    func testWriteRetryBackoffIsBoundedAndConfirmationClearsIt() {
+        var retry = AdaptiveWriteRetry()
+        for delay in [2.0, 4, 8, 16, 30, 30] {
+            retry.recordFailure(for: .standard, now: base)
+            XCTAssertEqual(retry.remaining(for: .standard, now: base), delay)
+        }
+        XCTAssertEqual(retry.remaining(for: .standard, now: base.addingTimeInterval(30)), 0)
+        retry.observe(.turbo)
+        XCTAssertEqual(retry.remaining(for: .standard, now: base), 30)
+        retry.observe(.standard)
+        XCTAssertEqual(retry.remaining(for: .standard, now: base), 0)
+        retry.recordFailure(for: .standard, now: base)
+        XCTAssertEqual(retry.remaining(for: .standard, now: base), 2)
+    }
+
+    func testFailedTurboDoesNotDelayStandard() {
+        var retry = AdaptiveWriteRetry()
+        retry.recordFailure(for: .turbo, now: base)
+        XCTAssertEqual(retry.remaining(for: .turbo, now: base), 2)
+        XCTAssertEqual(retry.remaining(for: .standard, now: base), 0)
+        retry.reset()
+        XCTAssertEqual(retry.remaining(for: .turbo, now: base), 0)
+    }
 }

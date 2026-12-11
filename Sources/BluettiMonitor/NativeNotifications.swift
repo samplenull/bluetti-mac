@@ -15,11 +15,16 @@ final class NativeNotifications: NSObject, UNUserNotificationCenterDelegate {
         try await center.requestAuthorization(options: [.alert, .sound])
     }
 
-    func send(title: String, body: String) async throws {
+    func send(title: String, body: String, critical: Bool = false) async throws {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        // A distinct bundled sound, still subject to system notification settings.
+        if critical, Bundle.main.url(forResource: "CriticalBattery", withExtension: "wav") != nil {
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: "CriticalBattery.wav"))
+        } else {
+            content.sound = .default
+        }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         try await center.add(request)
     }
