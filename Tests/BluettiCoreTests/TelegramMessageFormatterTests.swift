@@ -7,7 +7,7 @@ final class TelegramMessageFormatterTests: XCTestCase {
         var reading = Reading(model: "AC70P", soc: 68, acIn: 0, dcIn: 0, acOut: 93, dcOut: 0)
         reading.acInputVoltage = 0
         let text = TelegramMessageFormatter.status(reading: reading, stale: false)
-        XCTAssertTrue(text.contains("📊 <b>AC70P · Status · Test</b>"))
+        XCTAssertTrue(text.contains("🔋 <b>AC70P · Status · Test</b>"))
         XCTAssertTrue(text.contains("AC input: <b>0.0 V</b>"))
         XCTAssertTrue(text.contains("Battery: <b>68%</b>"))
         XCTAssertTrue(text.contains("Load: <b>93 W</b>"))
@@ -31,6 +31,34 @@ final class TelegramMessageFormatterTests: XCTestCase {
         XCTAssertFalse(stale.contains("Adaptive"))
         XCTAssertTrue(TelegramMessageFormatter.status(reading: nil, stale: true, test: false)
             .contains("Station data unavailable"))
+    }
+
+    func testStatusIconPriorityAndConfiguredThresholds() {
+        var reading = Reading(model: "AC70P", soc: 50)
+        reading.acInputVoltage = 0
+        func status(stale: Bool = false) -> String {
+            TelegramMessageFormatter.status(reading: reading, stale: stale, test: false,
+                                             warningPercent: 25, criticalPercent: 8)
+        }
+        XCTAssertTrue(status().hasPrefix("🔋"))
+        reading.soc = 26
+        XCTAssertTrue(status().hasPrefix("🔋"))
+        reading.soc = 25
+        XCTAssertTrue(status().hasPrefix("🪫"))
+        reading.soc = 9
+        XCTAssertTrue(status().hasPrefix("🪫"))
+        reading.soc = 8
+        XCTAssertTrue(status().hasPrefix("🚨"))
+        reading.acInputVoltage = 230
+        XCTAssertTrue(status().hasPrefix("⚡"))
+        XCTAssertTrue(status(stale: true).hasPrefix("⚠️"))
+        reading.soc = 100
+        XCTAssertTrue(status().hasPrefix("⚡"))
+        reading.acInputVoltage = nil
+        XCTAssertTrue(status().hasPrefix("⚠️"))
+        reading.acInputVoltage = .nan
+        XCTAssertTrue(status().hasPrefix("⚠️"))
+        XCTAssertTrue(TelegramMessageFormatter.status(reading: nil, stale: true, test: false).hasPrefix("⚠️"))
     }
 
     func testOutageFormatsAreIndependentAndCompact() {

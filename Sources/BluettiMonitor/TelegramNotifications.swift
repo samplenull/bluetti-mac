@@ -283,7 +283,9 @@ final class TelegramNotifications: ObservableObject {
     func test(draftToken: String, chatID: String, reading: Reading?, stale: Bool) async throws {
         let resolved = try token(draftToken)
         let id = try TelegramAPI.chatID(chatID)
-        let text = TelegramMessageFormatter.status(reading: reading, stale: stale)
+        let text = TelegramMessageFormatter.status(reading: reading, stale: stale,
+                                                   warningPercent: config.warningPercent,
+                                                   criticalPercent: config.criticalPercent)
         try await TelegramAPI.send(token: resolved, chat: id, text: text, parseMode: "HTML")
     }
 

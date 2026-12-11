@@ -164,8 +164,11 @@ final class AppModel: ObservableObject {
                     let stale = !self.connected || (self.reading.map {
                         Date().timeIntervalSince($0.updated) > max(30, self.interval * 5)
                     } ?? true)
+                    let config = self.telegramNotifications.config
                     return TelegramMessageFormatter.status(reading: self.reading, stale: stale,
-                                                           test: false, adaptive: self.adaptiveEnabled)
+                                                           test: false, adaptive: self.adaptiveEnabled,
+                                                           warningPercent: config.warningPercent,
+                                                           criticalPercent: config.criticalPercent)
                 }
                 self.ticks += 1
                 if self.ticks % 60 == 0 { self.saveHistory() } // every 5 minutes

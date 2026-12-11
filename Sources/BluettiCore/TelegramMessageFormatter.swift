@@ -70,15 +70,18 @@ enum NotificationText {
 /// Telegram's supported HTML subset. Dynamic text is escaped before insertion.
 public enum TelegramMessageFormatter {
     public static func status(reading: Reading?, stale: Bool, test: Bool = true,
-                              adaptive: Bool = false) -> String {
-        var lines = [heading("📊", model: reading, event: test ? "Status · Test" : "Status")]
+                              adaptive: Bool = false, warningPercent: Int = 30,
+                              criticalPercent: Int = 10) -> String {
+        let icon = statusIcon(reading, stale: stale, warningPercent: warningPercent,
+                              criticalPercent: criticalPercent)
+        var lines = [heading(icon, model: reading, event: test ? "Status · Test" : "Status")]
         guard let reading else { return (lines + ["Station data unavailable"]).joined(separator: "\n") }
         if stale && test {
             return (lines + ["Live data unavailable", "Last reading: \(escape(NotificationText.timestamp(reading.updated)))"]).joined(separator: "\n")
         }
         if !test {
             lines.append("")
-            if stale { lines.append("⚠️ \(bold("Last known data")) · Live data unavailable") }
+            if stale { lines.append("\(bold("Last known data")) · Live data unavailable") }
         }
         let voltage = NotificationText.voltage(reading)
         if !test, let voltage, let raw = reading.acInputVoltage {
@@ -133,6 +136,19 @@ public enum TelegramMessageFormatter {
     public static func forDelivery(_ text: String, observedAt: Date?, now: Date = Date()) -> String {
         guard let observedAt, now.timeIntervalSince(observedAt) >= 60 else { return text }
         return text + "\n\nObserved: " + escape(NotificationText.timestamp(observedAt))
+    }
+
+    /// Reuse event icons, without treating unknown voltage as an outage.
+    private static func statusIcon(_ reading: Reading?, stale: Bool,
+                                   warningPercent: Int, criticalPercent: Int) -> String {
+        guard !stale, let reading, let voltage = reading.acInputVoltage,
+              voltage.isFinite, voltage >= 0 else { return "⚠️" }
+        if voltage > 0 { return "⚡" }
+        if let soc = reading.soc, soc.isFinite, (0...100).contains(soc) {
+            if soc <= Double(criticalPercent) { return "🚨" }
+            if soc <= Double(warningPercent) { return "🪫" }
+        }
+        return "🔋"
     }
 
     private static func heading(_ icon: String, model: Reading?, event: String) -> String {
