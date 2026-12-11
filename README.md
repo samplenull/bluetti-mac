@@ -4,16 +4,16 @@ A lightweight macOS menu bar monitor for BLUETTI portable power stations, with l
 
 This is an independent personal fork of [boglab33/bluetti-mac](https://github.com/boglab33/bluetti-mac), originally developed as the macOS companion to [bluetti-gnome](https://github.com/boglab33/bluetti-gnome). It builds on the original project's local Bluetooth monitoring and extends it for everyday power and grid-voltage monitoring.
 
-**Version 1.3.0** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
+**Version 1.3.2** · macOS 14+ · Swift / SwiftUI · GPL-2.0-or-later
 
 **[Download latest release](https://github.com/samplenull/bluetti-mac/releases/latest)** · Universal build (Apple silicon / Intel)
 
-See [release notes](docs/releases/1.3.0.md) for the changes in 1.3.0.
+See [release notes](docs/releases/1.3.2.md) for the changes in 1.3.2.
 
 [Features](#features) · [Screenshots](#screenshots) · [Charging](#ac70p-charging-control) · [Notifications](#notifications) · [Build and install](#build-and-install) · [Compatibility](#compatibility) · [Credits](#credits)
 
 <p align="center">
-  <img src="docs/screenshots/fork/dashboard.webp" width="900" alt="Bluetti Dashboard showing battery charge, power input and output, and AC input voltage history">
+  <img src="docs/screenshots/fork/dashboard.webp" width="900" alt="Bluetti Dashboard showing battery charge, estimated time left, charging mode, Adaptive status and power and voltage history">
 </p>
 
 ## Features
@@ -25,13 +25,13 @@ See [release notes](docs/releases/1.3.0.md) for the changes in 1.3.0.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
 - **Settings:** station discovery, polling interval, connection behavior, menu bar appearance, optional product photo and launch at login.
 - **Encrypted BLE support:** telemetry for supported encrypted stations, including the AC70P tested with this fork. Manual charging-mode control and opt-in Adaptive charging are available for AC70P; encrypted output switching remains disabled.
-- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, private local token storage and queued Telegram delivery.
+- **Optional Telegram and macOS notifications:** confirmed AC input loss/restoration, configurable low/critical battery alerts while discharging, full-charge alerts, independent per-event channel selection, test messages, private local token storage, queued Telegram delivery and on-demand `/status` replies.
 
 No cloud account or background service is required for local monitoring. Optional Telegram notifications send station status to the configured chat via Telegram's Bot API. The optional official product photo is downloaded from BLUETTI's website and cached locally; photo downloads, Telegram delivery and macOS notifications are disabled by default.
 
 ## Screenshots
 
-Real screenshots of Bluetti Monitor running with a BLUETTI AC70P. These screenshots are from earlier builds; the 1.3.0 charging controls and notification matrix are not yet pictured.
+Real screenshots of Bluetti Monitor running with a BLUETTI AC70P. The popover, dashboard and notification settings are shown in version 1.3.2 during an AC input outage.
 
 <p align="center">
   <img src="docs/screenshots/fork/menu-bar.webp" width="232" alt="Compact menu bar indicator with station icon, 90% charge, 96 W discharge and 8 h 6 min remaining"><br>
@@ -39,16 +39,16 @@ Real screenshots of Bluetti Monitor running with a BLUETTI AC70P. These screensh
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/fork/popover.webp" width="400" alt="Menu bar popover with live power flow, power history and AC input voltage chart">
+  <img src="docs/screenshots/fork/popover.webp" width="400" alt="Menu bar popover with live power flow, history charts and AC70P charging controls">
 </p>
 
 <p align="center">
-  <em>Popover: live readings and independent history charts</em>
+  <em>Popover: live readings, independent history charts and Adaptive charging controls</em>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/fork/settings.webp" width="680" alt="Settings with sidebar navigation, live menu bar preview, font sizes and custom power colors"><br>
-  <em>Settings: customize the layout, size, colors and displayed values</em>
+  <img src="docs/screenshots/fork/settings.webp" width="680" alt="Notification settings with Telegram and macOS event routing and battery thresholds"><br>
+  <em>Notification settings: event routing and configurable thresholds</em>
 </p>
 
 The dashboard (shown at the top) opens from the chart icon in the popover and uses the same live connection and history.
@@ -105,6 +105,11 @@ Settings → Notifications includes a step-by-step setup guide. Telegram notific
 ### Request current status
 
 With Telegram notifications enabled, send `/status` in the configured private chat (also available in the bot command menu). The app replies with the latest station reading: AC input state and voltage, battery, input/output power, estimated time left or time to full, and charging mode when available. Stale readings are clearly labeled as last known data with the observation timestamp. No new Bluetooth connection is needed.
+
+<p align="center">
+  <img src="docs/screenshots/fork/telegram-status.png" width="320" alt="Telegram bot reply to /status during a power outage, showing charge, load, time left and Adaptive charging mode"><br>
+  <em>Request the station status from Telegram during a power outage</em>
+</p>
 
 Only the saved private chat is authorized. The Mac must be awake, running Bluetti Monitor and connected to the internet. Replies are not queued for offline delivery; requests older than two minutes are ignored. Use a dedicated bot with no other polling client or webhook. Incoming polling pauses while editing the bot/chat connection and does not affect outgoing event notifications.
 
