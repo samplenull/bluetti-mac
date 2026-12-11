@@ -116,10 +116,15 @@ enum TelegramAPI {
         let parameters: Parameters?
     }
     private struct Parameters: Decodable { let retry_after: Int? }
-    private struct Message: Decodable {
+    struct Message: Decodable {
         let chat: TelegramPrivateChat
+        let text: String?
+        let date: Int64?
     }
-    private struct Update: Decodable { let message: Message? }
+    struct Update: Decodable {
+        let update_id: Int64
+        let message: Message?
+    }
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -180,6 +185,19 @@ enum TelegramAPI {
 
     static func bot(token: String) async throws -> TelegramBot {
         try await request("getMe", token: token, payload: [:])
+    }
+
+    static func updates(token: String, offset: Int64?) async throws -> [Update] {
+        var payload: [String: Any] = ["timeout": 10, "limit": 100, "allowed_updates": ["message"]]
+        if let offset { payload["offset"] = offset }
+        return try await request("getUpdates", token: token, payload: payload)
+    }
+
+    static func registerStatusCommand(token: String, chat: Int64) async throws {
+        let _: Bool = try await request("setMyCommands", token: token, payload: [
+            "scope": ["type": "chat", "chat_id": chat],
+            "commands": [["command": "status", "description": "Current station status"]]
+        ])
     }
 
     /// Read pending updates without acknowledging them. Selection is explicit;

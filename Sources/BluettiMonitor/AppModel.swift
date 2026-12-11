@@ -144,6 +144,17 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 if self.menuVisible || self.dashboardVisible { self.now = Date() }
                 self.telegramNotifications.pump()
+                self.telegramNotifications.pollCommands { [weak self] in
+                    guard let self else {
+                        return TelegramMessageFormatter.status(reading: nil, stale: true, test: false)
+                    }
+                    // UI clock does not advance while all windows are closed.
+                    let stale = !self.connected || (self.reading.map {
+                        Date().timeIntervalSince($0.updated) > max(30, self.interval * 5)
+                    } ?? true)
+                    return TelegramMessageFormatter.status(reading: self.reading, stale: stale,
+                                                           test: false, adaptive: self.adaptiveEnabled)
+                }
                 self.ticks += 1
                 if self.ticks % 60 == 0 { self.saveHistory() } // every 5 minutes
             }

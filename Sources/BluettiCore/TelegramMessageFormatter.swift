@@ -30,21 +30,35 @@ public enum TelegramMessageFormatter {
 
     public static let nativeStatusTitle = "📊 Station status · Test"
 
-    public static func status(reading: Reading?, stale: Bool) -> String {
-        var lines = ["📊 <b>Station status</b> · <i>Test</i>"]
+    public static func status(reading: Reading?, stale: Bool, test: Bool = true,
+                              adaptive: Bool = false) -> String {
+        var lines = ["📊 <b>Station status</b>" + (test ? " · <i>Test</i>" : "")]
         guard let reading else {
             lines.append("Station data unavailable")
             return lines.joined(separator: "\n")
         }
         lines.append("<i>\(escape("Bluetti " + reading.model))</i>")
         lines.append("")
-        if stale {
+        if stale && test {
             lines.append("Live data unavailable")
             lines.append("<i>Last reading · \(escape(timestamp(reading.updated)))</i>")
         } else {
+            if stale {
+                lines.append("⚠️ <b>Last known data</b> · <i>Live data unavailable</i>")
+                lines.append("")
+            }
             lines.append(gridLine(reading.acInputVoltage))
             lines.append("")
             lines.append(contentsOf: details(reading))
+            if !test {
+                if let mode = reading.chargingMode {
+                    let label = !stale && adaptive ? "Adaptive · " + mode.title : mode.title
+                    lines.append("Charging mode: <b>\(escape(label))</b>")
+                }
+                lines.append("")
+                let label = stale ? "Last reading" : "Updated"
+                lines.append("<i>\(label) · \(escape(timestamp(reading.updated)))</i>")
+            }
         }
         return lines.joined(separator: "\n")
     }

@@ -102,6 +102,12 @@ Settings → Notifications includes a step-by-step setup guide. Telegram notific
 3. Press **Start** in the bot's private chat and send any message. Back in the app, click **Detect Chat** and select your own chat with **Use**. Chat ID can also be entered manually.
 4. Click **Send Test** to receive the current station status, then **Save Connection**. Enable Telegram notifications, select your events and click **Save Settings**.
 
+### Request current status
+
+With Telegram notifications enabled, send `/status` in the configured private chat (also available in the bot command menu). The app replies with the latest station reading: AC input state and voltage, battery, input/output power, estimated runtime or charging time, and charging mode when available. Stale readings are clearly labeled as last known data with the observation timestamp. No new Bluetooth connection is needed.
+
+Only the saved private chat is authorized. The Mac must be awake, running Bluetti Monitor and connected to the internet. Replies are not queued for offline delivery; requests older than two minutes are ignored. Use a dedicated bot with no other polling client or webhook. Incoming polling pauses while editing the bot/chat connection and does not affect outgoing event notifications.
+
 The Telegram section shows the saved bot, Keychain status and Chat ID. **Change Bot** replaces the token; **Change Chat** keeps the bot and changes the recipient. Test the new destination before saving. Cancel preserves the saved connection. Changing destinations clears the old Telegram queue. **Remove credentials** disables Telegram and removes its token and queue without disabling macOS notifications.
 
 Keep the bot token private. It is stored in macOS Keychain after saving.

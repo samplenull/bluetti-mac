@@ -50,6 +50,8 @@ struct NotificationSettingsView: View {
         Section("Telegram") {
             Toggle("Telegram notifications", isOn: $config.enabled)
                 .disabled(!hasConnection || editing != nil)
+            Text("Send /status to your bot to request station data while Telegram is enabled.")
+                .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Bot") {
                 if let name = service.config.botUsername, let url = URL(string: "https://t.me/\(name)") {
                     Link("@\(name)", destination: url)
@@ -81,6 +83,7 @@ struct NotificationSettingsView: View {
         }
         .disabled(working)
         .onAppear {
+            service.setChatEditing(editing != nil)
             guard !initialized else { return }
             initialized = true
             config = service.config
@@ -188,6 +191,9 @@ struct NotificationSettingsView: View {
             if !service.status.isEmpty {
                 Text(service.status).font(.caption).foregroundStyle(service.blocked ? Color.red : Color.secondary)
             }
+            if !service.commandStatus.isEmpty {
+                Text(service.commandStatus).font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Button("Save Settings") { save() }
                     .disabled(working || service.sending || editing != nil || (config.enabled && !hasConnection))
@@ -199,6 +205,7 @@ struct NotificationSettingsView: View {
             }
             if service.sending { ProgressView().controlSize(.small) }
         }
+        .onDisappear { service.setChatEditing(false) }
         .confirmationDialog("Remove Telegram credentials and queued notifications?", isPresented: $confirmRemove) {
             Button("Remove", role: .destructive) {
                 do {
@@ -310,6 +317,7 @@ struct NotificationSettingsView: View {
     }
 
     private func begin(_ mode: EditMode) {
+        service.setChatEditing(true)
         config = service.config
         editing = mode
         token = ""
@@ -323,6 +331,7 @@ struct NotificationSettingsView: View {
     }
 
     private func cancel() {
+        service.setChatEditing(false)
         editing = nil
         config = service.config
         token = ""

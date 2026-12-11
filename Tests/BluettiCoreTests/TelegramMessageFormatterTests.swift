@@ -13,6 +13,24 @@ final class TelegramMessageFormatterTests: XCTestCase {
         XCTAssertTrue(text.contains("Time left: <b>≈ 6 h 19 min</b>"))
     }
 
+    func testRequestedStatus() {
+        var reading = Reading(model: "AC70P", soc: 68, acIn: 0, dcIn: 0, acOut: 93, dcOut: 0)
+        reading.acInputVoltage = 0
+        reading.chargingModeRaw = ChargingMode.turbo.rawValue
+        let text = TelegramMessageFormatter.status(reading: reading, stale: false, test: false, adaptive: true)
+        XCTAssertFalse(text.contains("Test"))
+        XCTAssertTrue(text.contains("Updated ·"))
+        XCTAssertTrue(text.contains("Charging mode: <b>Adaptive · Turbo</b>"))
+        XCTAssertTrue(text.contains("Time left:"))
+        let stale = TelegramMessageFormatter.status(reading: reading, stale: true, test: false, adaptive: true)
+        XCTAssertTrue(stale.contains("Last known data"))
+        XCTAssertTrue(stale.contains("Last reading"))
+        XCTAssertTrue(stale.contains("68%"))
+        XCTAssertFalse(stale.contains("Adaptive"))
+        XCTAssertTrue(TelegramMessageFormatter.status(reading: nil, stale: true, test: false)
+            .contains("Station data unavailable"))
+    }
+
     func testEventIconsMatchNativeTitles() {
         let reading = Reading(model: "AC70P", soc: 10)
         let loss = GridEvent(presence: .offline, observedAt: Date(timeIntervalSince1970: 0), observedOutageDuration: nil)
