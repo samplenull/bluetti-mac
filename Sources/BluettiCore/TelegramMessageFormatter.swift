@@ -152,7 +152,7 @@ public enum TelegramMessageFormatter {
     private static func etaLine(_ reading: Reading) -> String? {
         switch NotificationText.eta(reading) {
         case .toFull(let minutes): return "To full: \(bold("≈ " + formatMinutes(minutes)))"
-        case .toEmpty(let minutes): return "Runtime: \(bold("≈ " + formatMinutes(minutes)))"
+        case .toEmpty(let minutes): return "Time left: \(bold("≈ " + formatMinutes(minutes)))"
         case .charged: return nil
         case nil: return nil
         }

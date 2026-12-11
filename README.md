@@ -19,7 +19,7 @@ See [release notes](docs/releases/1.3.0.md) for the changes in 1.3.0.
 ## Features
 
 - **Compact menu bar indicator:** battery percentage and power in two lines or a single line, with configurable font sizes, input/output colors, a four-segment station icon, optional time estimate and direction markers.
-- **Live power flow:** battery charge, grid and solar/DC input, AC and DC/USB output, and estimated charging or runtime when available.
+- **Live power flow:** battery charge, grid and solar/DC input, AC and DC/USB output, and estimated time to full or time left when available.
 - **AC input voltage:** real voltage readings from the AC70P, with configurable warning limits and a red lightning indicator in the menu bar when nonzero voltage falls outside them.
 - **Independent charts:** power/battery and voltage histories, each with its own range selector, hover details and larger views in the dashboard.
 - **Local history:** raw readings for one hour and minute summaries for seven days, including voltage minimum, maximum and sample-weighted mean.
@@ -104,7 +104,7 @@ Settings → Notifications includes a step-by-step setup guide. Telegram notific
 
 ### Request current status
 
-With Telegram notifications enabled, send `/status` in the configured private chat (also available in the bot command menu). The app replies with the latest station reading: AC input state and voltage, battery, input/output power, estimated runtime or charging time, and charging mode when available. Stale readings are clearly labeled as last known data with the observation timestamp. No new Bluetooth connection is needed.
+With Telegram notifications enabled, send `/status` in the configured private chat (also available in the bot command menu). The app replies with the latest station reading: AC input state and voltage, battery, input/output power, estimated time left or time to full, and charging mode when available. Stale readings are clearly labeled as last known data with the observation timestamp. No new Bluetooth connection is needed.
 
 Only the saved private chat is authorized. The Mac must be awake, running Bluetti Monitor and connected to the internet. Replies are not queued for offline delivery; requests older than two minutes are ignored. Use a dedicated bot with no other polling client or webhook. Incoming polling pauses while editing the bot/chat connection and does not affect outgoing event notifications.
 

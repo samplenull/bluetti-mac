@@ -11,7 +11,7 @@ final class TelegramMessageFormatterTests: XCTestCase {
         XCTAssertTrue(text.contains("AC input: <b>0.0 V</b>"))
         XCTAssertTrue(text.contains("Battery: <b>68%</b>"))
         XCTAssertTrue(text.contains("Load: <b>93 W</b>"))
-        XCTAssertTrue(text.contains("Runtime: <b>≈ 6 h 19 min</b>"))
+        XCTAssertTrue(text.contains("Time left: <b>≈ 6 h 19 min</b>"))
     }
 
     func testRequestedStatus() {
@@ -22,7 +22,7 @@ final class TelegramMessageFormatterTests: XCTestCase {
         XCTAssertFalse(text.contains("Test"))
         XCTAssertTrue(text.contains("Updated ·"))
         XCTAssertTrue(text.contains("Charging mode: <b>Adaptive · Turbo</b>"))
-        XCTAssertTrue(text.contains("Runtime:"))
+        XCTAssertTrue(text.contains("Time left:"))
         XCTAssertTrue(text.contains("AC input: <b>Offline</b> · <b>0.0 V</b>"))
         let stale = TelegramMessageFormatter.status(reading: reading, stale: true, test: false, adaptive: true)
         XCTAssertTrue(stale.contains("Last known data"))
@@ -38,7 +38,7 @@ final class TelegramMessageFormatterTests: XCTestCase {
         reading.acInputVoltage = 0
         let event = GridEvent(presence: .offline, observedAt: Date(timeIntervalSince1970: 0), observedOutageDuration: nil)
         XCTAssertEqual(TelegramMessageFormatter.event(event, reading: reading),
-                       "🔌 <b>AC70P · Input Lost</b>\n\nBattery: <b>100%</b>\nLoad: <b>54 W</b>\nRuntime: <b>≈ 16 h</b>")
+                       "🔌 <b>AC70P · Input Lost</b>\n\nBattery: <b>100%</b>\nLoad: <b>54 W</b>\nTime left: <b>≈ 16 h</b>")
         let native = NativeMessageFormatter.event(event, reading: reading)
         XCTAssertEqual(native.title, "AC70P · Input Lost")
         XCTAssertEqual(native.body, "Battery 100% · Load 54 W\n≈ 16 h left")
