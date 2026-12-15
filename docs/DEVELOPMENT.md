@@ -170,7 +170,8 @@ stored as the `CBPeripheral.identifier` UUID, which is specific to this Mac.
    interval is N + read time (~1 s per reading).
 4. **ETA thresholds.** Without them the estimate showed "341 h" at 100 % during grid
    passthrough. Rules (`Reading.eta`): `charged` if SoC ≥ 100 and input > 0; to full only if net
-   power > +30 W; to empty only if net < −30 W; nothing above 99 h.
+   power > +30 W; to empty if net < −30 W, or at any positive load when AC voltage and
+   total input are both zero; nothing above 99 h. Missing AC voltage does not bypass the threshold.
 5. **History gaps.** When the station was out of range, a straight line across the gap looked
    like real data. `historyRuns` splits at gaps larger than max(90 s, 3 × median spacing).
 6. **Switch feedback loops.** In GNOME, setting a switch from code fired the "toggled" handler
