@@ -102,7 +102,9 @@ public struct Reading: Equatable, Sendable {
             minutes = (100 - soc) / 100 * cap / net * 60
             return minutes > 99 * 60 ? nil : .toFull(minutes: Int(minutes.rounded()))
         }
-        if net < -30 && soc > 0 {
+        // With confirmed AC loss and no input power, even a small load drains the battery.
+        let batteryOnly = acInputVoltage == 0 && totalIn == 0 && totalOut > 0
+        if soc > 0 && (net < -30 || (batteryOnly && net < 0)) {
             minutes = soc / 100 * cap / -net * 60
             return minutes > 99 * 60 ? nil : .toEmpty(minutes: Int(minutes.rounded()))
         }
