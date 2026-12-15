@@ -40,6 +40,8 @@ public struct Reading: Equatable, Sendable {
     public var acInputVoltage: Double? = nil
     /// Raw AC70P register 2020; preserve unknown firmware values.
     public var chargingModeRaw: UInt16? = nil
+    /// Optional station-specific calibration, attached by the app to live readings.
+    public var dischargeCalibration: DischargeCalibration? = nil
     public var dcIn: Double?
     public var acOut: Double?
     public var dcOut: Double?
@@ -90,7 +92,8 @@ public struct Reading: Equatable, Sendable {
 
     public func isOn(_ output: Output) -> Bool? { output == .ac ? acOn : dcOn }
 
-    /// Rough time to full or empty. Ignores inverter losses and charge tapering.
+    /// Rough time to full or empty. Battery-only discharge may use a learned rate;
+    /// the fallback and charging estimate ignore losses and charge tapering.
     public var eta: Eta? {
         guard let soc, let cap = capacityWh[model], acIn != nil, acOut != nil else { return nil }
         let net = totalIn - totalOut
@@ -105,7 +108,12 @@ public struct Reading: Equatable, Sendable {
         // With confirmed AC loss and no input power, even a small load drains the battery.
         let batteryOnly = acInputVoltage == 0 && totalIn == 0 && totalOut > 0
         if soc > 0 && (net < -30 || (batteryOnly && net < 0)) {
-            minutes = soc / 100 * cap / -net * 60
+            if batteryOnly, let calibration = dischargeCalibration {
+                let rate = calibration.rate(at: totalOut)
+                minutes = rate.isFinite && rate > 0 ? soc / rate * 60 : soc / 100 * cap / -net * 60
+            } else {
+                minutes = soc / 100 * cap / -net * 60
+            }
             return minutes > 99 * 60 ? nil : .toEmpty(minutes: Int(minutes.rounded()))
         }
         return nil
