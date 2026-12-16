@@ -30,6 +30,7 @@ final class DischargeCalibrationTests: XCTestCase {
         reading.acInputVoltage = 0
         XCTAssertEqual(reading.eta, .toEmpty(minutes: 104))
         reading.dischargeCalibration = model
+        XCTAssertEqual(try XCTUnwrap(reading.calibratedDischargeRate), 4.5, accuracy: 0.0001)
         XCTAssertEqual(reading.eta, .toEmpty(minutes: 67))
         reading.soc = 1
         XCTAssertEqual(reading.eta, .toEmpty(minutes: 13))
@@ -45,11 +46,47 @@ final class DischargeCalibrationTests: XCTestCase {
         XCTAssertNil(DischargeCalibration.fit(points: history(), capacity: 0))
     }
 
+    func testCalibrationReportIncludesFitAndValidationEvidence() throws {
+        let report = DischargeCalibration.evaluate(points: history(), capacity: 864)
+        XCTAssertEqual(report.outcome, .accepted)
+        XCTAssertEqual(report.windowCount, 16)
+        XCTAssertEqual(report.runCount, 4)
+        XCTAssertEqual(try XCTUnwrap(report.minimumPower), 20, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(report.maximumPower), 100, accuracy: 0.0001)
+        XCTAssertEqual(report.candidate, report.model)
+        XCTAssertEqual(report.model, DischargeCalibration.fit(points: history(), capacity: 864))
+        XCTAssertGreaterThan(try XCTUnwrap(report.baselineError), 0)
+        XCTAssertEqual(try XCTUnwrap(report.calibratedError), 0, accuracy: 0.0001)
+        XCTAssertNil(report.rejectedRun)
+    }
+
+    func testCalibrationReportExplainsRejections() {
+        let empty = DischargeCalibration.evaluate(points: [], capacity: 864)
+        XCTAssertEqual(empty.outcome, .insufficientWindows)
+        XCTAssertEqual(empty.windowCount, 0)
+        XCTAssertNil(empty.model)
+
+        let invalid = DischargeCalibration.evaluate(points: history(), capacity: 0)
+        XCTAssertEqual(invalid.outcome, .invalidCapacity)
+
+        let narrow = DischargeCalibration.evaluate(points: history(loads: [40, 40, 40, 40]), capacity: 864)
+        XCTAssertEqual(narrow.outcome, .insufficientLoadSpan)
+        XCTAssertEqual(narrow.windowCount, 16)
+        XCTAssertNil(narrow.model)
+
+        let unstable = DischargeCalibration.evaluate(points: history(loads: [20, 20, 20, 100]), capacity: 864)
+        XCTAssertEqual(unstable.outcome, .unstableHeldOutFit)
+        XCTAssertNotNil(unstable.candidate)
+        XCTAssertNotNil(unstable.rejectedRun)
+        XCTAssertNil(unstable.model)
+    }
+
     func testCalibrationDoesNotAffectChargingOrMixedInput() throws {
         let model = try XCTUnwrap(DischargeCalibration.fit(points: history(), capacity: 864))
         var reading = Reading(model: "AC70P", soc: 50, acIn: 100, acOut: 0)
         reading.acInputVoltage = 230
         reading.dischargeCalibration = model
+        XCTAssertNil(reading.calibratedDischargeRate)
         XCTAssertEqual(reading.eta, .toFull(minutes: 259))
 
         reading.acIn = 20
@@ -57,6 +94,7 @@ final class DischargeCalibrationTests: XCTestCase {
         XCTAssertEqual(reading.eta, .toEmpty(minutes: 324))
         reading.acIn = 0
         reading.acInputVoltage = nil
+        XCTAssertNil(reading.calibratedDischargeRate)
         XCTAssertEqual(reading.eta, .toEmpty(minutes: 259))
     }
 }
