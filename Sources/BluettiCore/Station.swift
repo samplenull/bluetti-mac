@@ -92,6 +92,15 @@ public struct Reading: Equatable, Sendable {
 
     public func isOn(_ output: Output) -> Bool? { output == .ac ? acOn : dcOn }
 
+    /// The rate actually eligible for the calibrated ETA, not merely a fitted model.
+    public var calibratedDischargeRate: Double? {
+        guard acIn != nil, acOut != nil, let soc, soc > 0,
+              acInputVoltage == 0, totalIn == 0, totalOut > 0,
+              let calibration = dischargeCalibration else { return nil }
+        let rate = calibration.rate(at: totalOut)
+        return rate.isFinite && rate > 0 ? rate : nil
+    }
+
     /// Rough time to full or empty. Battery-only discharge may use a learned rate;
     /// the fallback and charging estimate ignore losses and charge tapering.
     public var eta: Eta? {
@@ -108,9 +117,8 @@ public struct Reading: Equatable, Sendable {
         // With confirmed AC loss and no input power, even a small load drains the battery.
         let batteryOnly = acInputVoltage == 0 && totalIn == 0 && totalOut > 0
         if soc > 0 && (net < -30 || (batteryOnly && net < 0)) {
-            if batteryOnly, let calibration = dischargeCalibration {
-                let rate = calibration.rate(at: totalOut)
-                minutes = rate.isFinite && rate > 0 ? soc / rate * 60 : soc / 100 * cap / -net * 60
+            if let rate = calibratedDischargeRate {
+                minutes = soc / rate * 60
             } else {
                 minutes = soc / 100 * cap / -net * 60
             }
