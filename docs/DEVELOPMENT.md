@@ -178,6 +178,9 @@ stored as the `CBPeripheral.identifier` UUID, which is specific to this Mac.
    relative rate error than the nominal-capacity formula on leave-one-run-out validation.
    The app recomputes from completed minutes on startup and every 15 minutes; no model file or
    history migration is required. Other models, mixed input, and insufficient history use the fallback.
+   Dashboard → ETA model distinguishes the active estimate from the last calibration result.
+   Expanded diagnostics show window/run counts, load range, effective coefficients, held-out
+   mean errors (when validation completes), rejection reason and last calibration time.
 5. **History gaps.** When the station was out of range, a straight line across the gap looked
    like real data. `historyRuns` splits at gaps larger than max(90 s, 3 × median spacing).
 6. **Switch feedback loops.** In GNOME, setting a switch from code fired the "toggled" handler
