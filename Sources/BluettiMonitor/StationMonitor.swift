@@ -66,6 +66,8 @@ final class StationMonitor {
     private static let voltageProbeRetryDelay: TimeInterval = 30
     private var chargingModeProbeRetryAt = Date.distantPast
     private var lastChargingModeRaw: UInt16?
+    private var stationETAProbeRetryAt = Date.distantPast
+    private static let stationETAProbeRetryDelay: TimeInterval = 60
     private var adaptivePolicy: AdaptiveChargingPolicy?
     private var adaptiveEngine = AdaptiveChargingEngine()
     private var adaptiveRetry = AdaptiveWriteRetry()
@@ -232,12 +234,38 @@ final class StationMonitor {
         return reading
     }
 
+    /// Optional diagnostic read. Keep the core reading on failure and do not
+    /// reuse a link on which a late response could still arrive. Control
+    /// verification reads deliberately do not depend on this register.
+    private func probeStationETA(for reading: Reading) async -> UInt16? {
+        guard reading.canObserveStationDischargeETA, !stopped,
+              let link, link.connected, Date() >= stationETAProbeRetryAt else { return nil }
+        do {
+            let payload = try await link.request(.read(Reading.stationETARegister, count: 1))
+            guard payload.count == 2 else { throw BLEError("Invalid station ETA response length") }
+            let raw = (UInt16(payload[0]) << 8) | UInt16(payload[1])
+            guard raw <= 990 else {
+                stationETAProbeRetryAt = Date().addingTimeInterval(Self.stationETAProbeRetryDelay)
+                NSLog("[ETA-PROBE] unsupported runtime value %d", Int(raw))
+                return nil
+            }
+            return raw
+        } catch {
+            stationETAProbeRetryAt = Date().addingTimeInterval(Self.stationETAProbeRetryDelay)
+            NSLog("[ETA-PROBE] retry in %.0f s: %@", Self.stationETAProbeRetryDelay, error.localizedDescription)
+            dropLink()
+            return nil
+        }
+    }
+
     private func poll() async {
         guard !stopped else { return }
         do {
             try await ensureLink()
             if stopped { dropLink(); return } // stopped while connecting
-            let reading = try await readNow()
+            var reading = try await readNow()
+            let stationETA = await probeStationETA(for: reading)
+            reading.stationETARaw = stationETA
             failures = 0
             if !stopped {
                 onReading(reading)
