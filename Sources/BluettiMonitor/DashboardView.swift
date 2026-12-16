@@ -5,6 +5,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
     @State private var visible = false
+    @State private var etaDetailsExpanded = false
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -33,6 +34,9 @@ struct DashboardView: View {
                             isAbnormalVoltage(model.reading?.acInputVoltage, low: model.voltageLow, high: model.voltageHigh) ? .flowRed : .primary)
                 }
                 .opacity(model.isStale ? 0.55 : 1)
+                if model.model == "AC70P" {
+                    etaDiagnostics
+                }
                 GroupBox("Power history") {
                     HistoryChartView(data: model.chartData(range: model.chartRange),
                                      range: $model.chartRange, height: 200)
@@ -82,6 +86,82 @@ struct DashboardView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var etaModelStatus: String {
+        if model.isStale { return "Waiting for fresh telemetry" }
+        switch currentETA {
+        case .toEmpty:
+            return model.reading?.calibratedDischargeRate != nil ? "Calibrated" : "Nominal"
+        case .toFull, .charged: return "Charging estimate (unchanged)"
+        case nil: return "No estimate"
+        }
+    }
+
+    private var etaDiagnostics: some View {
+        let report = model.calibrationReport
+        return GroupBox {
+            DisclosureGroup(isExpanded: $etaDetailsExpanded) {
+                VStack(alignment: .leading, spacing: 7) {
+                    if let report {
+                        LabeledContent("Training windows", value: String(report.windowCount))
+                        LabeledContent("Independent runs", value: String(report.runCount))
+                        if let low = report.minimumPower, let high = report.maximumPower {
+                            LabeledContent("Observed load", value: String(format: "%.1f–%.1f W", low, high))
+                        }
+                        if let candidate = report.candidate, let capacity = capacityWh[model.model] {
+                            coefficients(candidate, capacity: capacity,
+                                         label: report.model == nil ? "Rejected candidate" : "Accepted fit")
+                        }
+                        if let fold = report.rejectedFold, let capacity = capacityWh[model.model] {
+                            coefficients(fold, capacity: capacity, label: "Rejected held-out fit")
+                        }
+                        if let run = report.rejectedRun {
+                            LabeledContent("Rejected run (internal ID)", value: String(run))
+                        }
+                        if let baseline = report.baselineError, let calibrated = report.calibratedError {
+                            LabeledContent("Held-out mean rate error",
+                                           value: String(format: "%.1f%% → %.1f%%", baseline * 100, calibrated * 100))
+                        }
+                    }
+                    if let updated = model.calibrationUpdatedAt {
+                        LabeledContent("Last calibration", value: updated.formatted(date: .abbreviated, time: .standard))
+                    }
+                    Text("Effective coefficients describe reported SoC, not measured inverter efficiency. Training uses local history only.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout)
+                .monospacedDigit()
+                .padding(.top, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("ETA model: \(etaModelStatus)", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.callout.weight(.semibold))
+                    if let report {
+                        Text("Calibration: \(report.outcome.rawValue)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Calibration: awaiting station history")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(4)
+        }
+    }
+
+    private func coefficients(_ fit: DischargeCalibration, capacity: Double, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            LabeledContent("Effective idle draw", value: String(format: "%.2f W", fit.intercept * capacity / 100))
+            LabeledContent("Effective slope efficiency",
+                           value: fit.slope > 0 ? String(format: "%.1f%%", 10000 / (capacity * fit.slope)) : "—")
+            LabeledContent("Rate coefficients",
+                           value: String(format: "a = %.4f, b = %.5f", fit.intercept, fit.slope))
+        }
     }
 
     private var currentETA: Eta? {

@@ -170,7 +170,17 @@ stored as the `CBPeripheral.identifier` UUID, which is specific to this Mac.
    interval is N + read time (~1 s per reading).
 4. **ETA thresholds.** Without them the estimate showed "341 h" at 100 % during grid
    passthrough. Rules (`Reading.eta`): `charged` if SoC ≥ 100 and input > 0; to full only if net
-   power > +30 W; to empty only if net < −30 W; nothing above 99 h.
+   power > +30 W; to empty if net < −30 W, or at any positive load when AC voltage and
+   total input are both zero; nothing above 99 h. Missing AC voltage does not bypass the threshold.
+   AC70P battery-only estimates optionally use a station-specific linear discharge-rate fit
+   from five-percentage-point windows in the last seven days of minute history. The fit requires
+   at least 12 windows, three runs, a 30 W load span, plausible coefficients, and lower mean
+   relative rate error than the nominal-capacity formula on leave-one-run-out validation.
+   The app recomputes from completed minutes on startup and every 15 minutes; no model file or
+   history migration is required. Other models, mixed input, and insufficient history use the fallback.
+   Dashboard → ETA model distinguishes the active estimate from the last calibration result.
+   Expanded diagnostics show window/run counts, load range, effective coefficients, held-out
+   mean errors (when validation completes), rejection reason and last calibration time.
 5. **History gaps.** When the station was out of range, a straight line across the gap looked
    like real data. `historyRuns` splits at gaps larger than max(90 s, 3 × median spacing).
 6. **Switch feedback loops.** In GNOME, setting a switch from code fired the "toggled" handler

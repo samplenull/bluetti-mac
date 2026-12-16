@@ -77,6 +77,9 @@ final class AppModel: ObservableObject {
     private var ticker: Task<Void, Never>?
     private var ticks = 0
     private var batteryActivity: MenuBatteryActivity = .idle
+    private var calibrationStationID: String?
+    private(set) var calibrationUpdatedAt: Date?
+    private(set) var calibrationReport: DischargeCalibration.Report?
     private var keepMonitor = false
     /// What `loadPicture` last loaded (custom file / photo setting / model),
     /// so readings do not reload or re-download it every few seconds.
@@ -196,12 +199,14 @@ final class AppModel: ObservableObject {
             if !self.connected { self.connected = true }
             if self.error != nil { self.error = nil }
             self.batteryActivity = MenuBatteryActivity.next(previous: self.batteryActivity, reading: reading)
-            self.reading = reading
             if self.history.device != self.deviceID { self.history.setDevice(self.deviceID) }
             self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
                              output: reading.totalOut, soc: reading.soc ?? 0,
                              acInputVoltage: reading.acInputVoltage)
-            self.telegramNotifications.observe(reading, stationID: self.deviceID, interval: self.interval,
+            var calibratedReading = reading
+            calibratedReading.dischargeCalibration = self.calibration(for: reading)
+            self.reading = calibratedReading
+            self.telegramNotifications.observe(calibratedReading, stationID: self.deviceID, interval: self.interval,
                                                activity: self.batteryActivity)
             self.loadPicture() // no-op unless the model became known
         }
@@ -236,10 +241,34 @@ final class AppModel: ObservableObject {
         monitor.start()
     }
 
+    /// Refit at most once per 15 minutes of fresh telemetry, including on startup.
+    /// History and the in-memory cache belong only to the selected station.
+    private func calibration(for reading: Reading) -> DischargeCalibration? {
+        guard reading.model == "AC70P", !deviceID.isEmpty, history.device == deviceID,
+              let capacity = capacityWh[reading.model] else { return nil }
+        if calibrationStationID != deviceID {
+            calibrationStationID = deviceID
+            calibrationUpdatedAt = nil
+            calibrationReport = nil
+        }
+        if let last = calibrationUpdatedAt {
+            let elapsed = reading.updated.timeIntervalSince(last)
+            if elapsed >= 0 && elapsed < 900 { return calibrationReport?.model }
+        }
+        calibrationUpdatedAt = reading.updated
+        let now = reading.updated.timeIntervalSince1970
+        let points = history.minutes.filter { $0.t >= now - History.minutesKeep && $0.t <= now }
+        calibrationReport = DischargeCalibration.evaluate(points: points, capacity: capacity)
+        return calibrationReport?.model
+    }
+
     /// Several settings usually change together (id + model), so debounce.
     private func scheduleRestart(stationChanged: Bool = false) {
         guard !keepMonitor else { return }
         if stationChanged {
+            calibrationStationID = nil
+            calibrationUpdatedAt = nil
+            calibrationReport = nil
             disableAdaptive()
         } else if adaptiveEnabled {
             adaptiveStatus = "Waiting for connection"

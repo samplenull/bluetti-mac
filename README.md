@@ -76,6 +76,8 @@ Adaptive and net power modes use the difference between reported input and outpu
 
 The AC70P input-voltage register is read over BLE (register `1314`, resolution 0.1 V). The filled voltage graph automatically adjusts its voltage scale, preserves gaps in telemetry, includes a 230 V reference and highlights readings outside the configured limits. The dashboard provides a larger view of the same data.
 
+For AC70P, battery-only runtime estimates automatically learn a two-coefficient discharge model from up to seven days of local history. The app refits on startup and every 15 minutes of fresh telemetry, accepting a model only when there are enough independent discharge runs and it improves held-out prediction error. Otherwise the nominal-capacity estimate is used. Charging estimates are unchanged. Low-charge runtime remains approximate because the reported state of charge need not be linear.
+
 Both charts offer `15m`, `1h`, `3h`, `12h`, `24h`, `3d`, and `7d` ranges. Each chart remembers its range independently; the popover and dashboard share the selected range for each chart type.
 
 | Retention | Detail |

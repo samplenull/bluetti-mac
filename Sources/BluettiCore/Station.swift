@@ -40,6 +40,8 @@ public struct Reading: Equatable, Sendable {
     public var acInputVoltage: Double? = nil
     /// Raw AC70P register 2020; preserve unknown firmware values.
     public var chargingModeRaw: UInt16? = nil
+    /// Optional station-specific calibration, attached by the app to live readings.
+    public var dischargeCalibration: DischargeCalibration? = nil
     public var dcIn: Double?
     public var acOut: Double?
     public var dcOut: Double?
@@ -90,7 +92,17 @@ public struct Reading: Equatable, Sendable {
 
     public func isOn(_ output: Output) -> Bool? { output == .ac ? acOn : dcOn }
 
-    /// Rough time to full or empty. Ignores inverter losses and charge tapering.
+    /// The rate actually eligible for the calibrated ETA, not merely a fitted model.
+    public var calibratedDischargeRate: Double? {
+        guard acIn != nil, acOut != nil, let soc, soc > 0,
+              acInputVoltage == 0, totalIn == 0, totalOut > 0,
+              let calibration = dischargeCalibration else { return nil }
+        let rate = calibration.rate(at: totalOut)
+        return rate.isFinite && rate > 0 ? rate : nil
+    }
+
+    /// Rough time to full or empty. Battery-only discharge may use a learned rate;
+    /// the fallback and charging estimate ignore losses and charge tapering.
     public var eta: Eta? {
         guard let soc, let cap = capacityWh[model], acIn != nil, acOut != nil else { return nil }
         let net = totalIn - totalOut
@@ -102,8 +114,14 @@ public struct Reading: Equatable, Sendable {
             minutes = (100 - soc) / 100 * cap / net * 60
             return minutes > 99 * 60 ? nil : .toFull(minutes: Int(minutes.rounded()))
         }
-        if net < -30 && soc > 0 {
-            minutes = soc / 100 * cap / -net * 60
+        // With confirmed AC loss and no input power, even a small load drains the battery.
+        let batteryOnly = acInputVoltage == 0 && totalIn == 0 && totalOut > 0
+        if soc > 0 && (net < -30 || (batteryOnly && net < 0)) {
+            if let rate = calibratedDischargeRate {
+                minutes = soc / rate * 60
+            } else {
+                minutes = soc / 100 * cap / -net * 60
+            }
             return minutes > 99 * 60 ? nil : .toEmpty(minutes: Int(minutes.rounded()))
         }
         return nil
