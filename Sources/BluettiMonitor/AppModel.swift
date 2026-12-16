@@ -78,8 +78,8 @@ final class AppModel: ObservableObject {
     private var ticks = 0
     private var batteryActivity: MenuBatteryActivity = .idle
     private var calibrationStationID: String?
-    private var calibrationUpdatedAt: Date?
-    private var dischargeCalibration: DischargeCalibration?
+    private(set) var calibrationUpdatedAt: Date?
+    private(set) var calibrationReport: DischargeCalibration.Report?
     private var keepMonitor = false
     /// What `loadPicture` last loaded (custom file / photo setting / model),
     /// so readings do not reload or re-download it every few seconds.
@@ -249,17 +249,17 @@ final class AppModel: ObservableObject {
         if calibrationStationID != deviceID {
             calibrationStationID = deviceID
             calibrationUpdatedAt = nil
-            dischargeCalibration = nil
+            calibrationReport = nil
         }
         if let last = calibrationUpdatedAt {
             let elapsed = reading.updated.timeIntervalSince(last)
-            if elapsed >= 0 && elapsed < 900 { return dischargeCalibration }
+            if elapsed >= 0 && elapsed < 900 { return calibrationReport?.model }
         }
         calibrationUpdatedAt = reading.updated
         let now = reading.updated.timeIntervalSince1970
         let points = history.minutes.filter { $0.t >= now - History.minutesKeep && $0.t <= now }
-        dischargeCalibration = DischargeCalibration.fit(points: points, capacity: capacity)
-        return dischargeCalibration
+        calibrationReport = DischargeCalibration.evaluate(points: points, capacity: capacity)
+        return calibrationReport?.model
     }
 
     /// Several settings usually change together (id + model), so debounce.
@@ -268,7 +268,7 @@ final class AppModel: ObservableObject {
         if stationChanged {
             calibrationStationID = nil
             calibrationUpdatedAt = nil
-            dischargeCalibration = nil
+            calibrationReport = nil
             disableAdaptive()
         } else if adaptiveEnabled {
             adaptiveStatus = "Waiting for connection"
