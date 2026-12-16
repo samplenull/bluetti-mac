@@ -78,6 +78,8 @@ The AC70P input-voltage register is read over BLE (register `1314`, resolution 0
 
 For AC70P, battery-only runtime estimates automatically learn a two-coefficient discharge model from up to seven days of local history. The app refits on startup and every 15 minutes of fresh telemetry, accepting a model only when there are enough independent discharge runs and it improves held-out prediction error. Otherwise the nominal-capacity estimate is used. Charging estimates are unchanged. Low-charge runtime remains approximate because the reported state of charge need not be linear.
 
+During battery-only discharge on AC70P, the expanded Dashboard ETA diagnostics also show the station's own remaining-time estimate (BLE register `104`, tenths of an hour) and its difference from the app estimate. The menu bar, popover and notifications retain the app estimate. The optional diagnostic read is isolated from core telemetry; failures trigger a cooldown and do not discard the power reading. Both estimates, when available, are stored together in raw history and in the last sample of each minute bucket. Older history remains readable. Charging and bypass interpretation of this register has not been validated; a reported zero is not proof of physical battery depletion.
+
 Both charts offer `15m`, `1h`, `3h`, `12h`, `24h`, `3d`, and `7d` ranges. Each chart remembers its range independently; the popover and dashboard share the selected range for each chart type.
 
 | Retention | Detail |

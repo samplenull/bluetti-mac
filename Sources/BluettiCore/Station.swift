@@ -32,6 +32,26 @@ public enum ChargingMode: UInt16, CaseIterable, Sendable {
     }
 }
 
+/// Paired observations of the station's reported runtime and the app estimate.
+/// Register 104 is verified on the author's AC70P during battery-only discharge.
+public struct DischargeETAObservation: Codable, Equatable, Sendable {
+    public let stationMinutes: Int
+    public let calculatedMinutes: Int?
+    public let calibrated: Bool?
+
+    public init(stationMinutes: Int, calculatedMinutes: Int?, calibrated: Bool?) {
+        self.stationMinutes = stationMinutes
+        self.calculatedMinutes = calculatedMinutes
+        self.calibrated = calibrated
+    }
+
+    public var differenceMinutes: Int? { calculatedMinutes.map { $0 - stationMinutes } }
+    public var relativeDifference: Double? {
+        guard stationMinutes > 0, let differenceMinutes else { return nil }
+        return Double(differenceMinutes) / Double(stationMinutes)
+    }
+}
+
 public struct Reading: Equatable, Sendable {
     public var model: String
     public var updated: Date
@@ -40,6 +60,9 @@ public struct Reading: Equatable, Sendable {
     public var acInputVoltage: Double? = nil
     /// Raw AC70P register 2020; preserve unknown firmware values.
     public var chargingModeRaw: UInt16? = nil
+    /// Raw AC70P runtime register, in tenths of an hour. Never changes the app ETA.
+    public static let stationETARegister = 104
+    public var stationETARaw: UInt16? = nil
     /// Optional station-specific calibration, attached by the app to live readings.
     public var dischargeCalibration: DischargeCalibration? = nil
     public var dcIn: Double?
@@ -91,6 +114,24 @@ public struct Reading: Equatable, Sendable {
     }
 
     public func isOn(_ output: Output) -> Bool? { output == .ac ? acOn : dcOn }
+
+    /// Only interpret register 104 in the verified operating mode. The meaning
+    /// during charging, bypass or idle has not been validated.
+    public var canObserveStationDischargeETA: Bool {
+        model == "AC70P" && acInputVoltage == 0 &&
+        acIn != nil && dcIn != nil && acOut != nil && dcOut != nil &&
+        totalIn == 0 && totalOut > 0
+    }
+
+    public var stationDischargeETA: DischargeETAObservation? {
+        guard canObserveStationDischargeETA, let raw = stationETARaw,
+              raw <= 990 else { return nil }
+        let calculated: Int?
+        if case .toEmpty(let minutes) = eta { calculated = minutes } else { calculated = nil }
+        return DischargeETAObservation(stationMinutes: Int(raw) * 6,
+                                       calculatedMinutes: calculated,
+                                       calibrated: calculated == nil ? nil : calibratedDischargeRate != nil)
+    }
 
     /// The rate actually eligible for the calibrated ETA, not merely a fitted model.
     public var calibratedDischargeRate: Double? {
