@@ -200,11 +200,15 @@ final class AppModel: ObservableObject {
             if self.error != nil { self.error = nil }
             self.batteryActivity = MenuBatteryActivity.next(previous: self.batteryActivity, reading: reading)
             if self.history.device != self.deviceID { self.history.setDevice(self.deviceID) }
-            self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
-                             output: reading.totalOut, soc: reading.soc ?? 0,
-                             acInputVoltage: reading.acInputVoltage)
+            let accepted = self.history.add(t: reading.updated.timeIntervalSince1970, input: reading.totalIn,
+                                            output: reading.totalOut, soc: reading.soc ?? 0,
+                                            acInputVoltage: reading.acInputVoltage)
             var calibratedReading = reading
             calibratedReading.dischargeCalibration = self.calibration(for: reading)
+            if accepted {
+                self.history.attachDischargeETA(calibratedReading.stationDischargeETA,
+                                                at: reading.updated.timeIntervalSince1970)
+            }
             self.reading = calibratedReading
             self.telegramNotifications.observe(calibratedReading, stationID: self.deviceID, interval: self.interval,
                                                activity: self.batteryActivity)
