@@ -103,6 +103,8 @@ struct DashboardView: View {
         return GroupBox {
             DisclosureGroup(isExpanded: $etaDetailsExpanded) {
                 VStack(alignment: .leading, spacing: 7) {
+                    stationETAComparison
+                    Divider()
                     if let report {
                         LabeledContent("Training windows", value: String(report.windowCount))
                         LabeledContent("Independent runs", value: String(report.runCount))
@@ -151,6 +153,24 @@ struct DashboardView: View {
             }
             .padding(4)
         }
+    }
+
+    @ViewBuilder
+    private var stationETAComparison: some View {
+        let observation = model.isStale ? nil : model.reading?.stationDischargeETA
+        LabeledContent("Station estimate", value: observation.map { formatMinutes($0.stationMinutes) } ?? "—")
+        if let observation {
+            LabeledContent(observation.calibrated == true ? "Calibrated estimate" : "Calculated estimate",
+                           value: observation.calculatedMinutes.map { formatMinutes($0) } ?? "—")
+            if let difference = observation.differenceMinutes {
+                let minutes = String(format: "%+d min", difference)
+                let percentage = observation.relativeDifference.map { String(format: " (%+.1f%%)", $0 * 100) } ?? ""
+                LabeledContent("Difference (app − station)", value: minutes + percentage)
+            }
+        }
+        Text("Station runtime has six-minute resolution and is currently shown only during battery-only discharge.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private func coefficients(_ fit: DischargeCalibration, capacity: Double, label: String) -> some View {
