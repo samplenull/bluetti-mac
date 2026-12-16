@@ -67,14 +67,17 @@ public struct HistoryPoint: Codable, Equatable, Sendable {
     public var output: Double
     public var soc: Double
     public var voltage: VoltageSummary?
+    /// Paired estimates at the sample timestamp (last sample for minute buckets).
+    public var dischargeETA: DischargeETAObservation?
 
     public init(t: Double, input: Double, output: Double, soc: Double,
-                voltage: VoltageSummary? = nil) {
+                voltage: VoltageSummary? = nil, dischargeETA: DischargeETAObservation? = nil) {
         self.t = t
         self.input = input
         self.output = output
         self.soc = soc
         self.voltage = voltage
+        self.dischargeETA = dischargeETA
     }
 }
 
@@ -96,10 +99,12 @@ public struct History: Codable, Sendable {
         var soc = 0.0
         var voltage: VoltageSummary?
         var lastSample: Double?
+        var dischargeETA: DischargeETAObservation?
 
         var point: HistoryPoint {
             HistoryPoint(t: lastSample ?? minute + 30, input: input / Double(n),
-                         output: output / Double(n), soc: soc, voltage: voltage)
+                         output: output / Double(n), soc: soc, voltage: voltage,
+                         dischargeETA: dischargeETA)
         }
     }
 
@@ -139,6 +144,7 @@ public struct History: Codable, Sendable {
         b.output += output
         b.soc = soc
         b.lastSample = t
+        b.dischargeETA = nil // Never carry a previous sample's estimate forward.
         if let voltage {
             var summary = b.voltage ?? VoltageSummary()
             summary.merge(voltage)
@@ -146,6 +152,14 @@ public struct History: Codable, Sendable {
         }
         bucket = b
         return true
+    }
+
+    /// Attach diagnostics after adding telemetry and fitting the current model.
+    /// An out-of-order or duplicate sample must not modify another observation.
+    public mutating func attachDischargeETA(_ observation: DischargeETAObservation?, at t: Double) {
+        guard t == last, raw.last?.t == t, bucket?.lastSample == t else { return }
+        raw[raw.count - 1].dischargeETA = observation
+        bucket?.dischargeETA = observation
     }
 
     private mutating func flush() {
